@@ -5,11 +5,12 @@ sources: [standard/2-任务与协作流程.md]
 ---
 # Actual Verification & Acceptance
 
-Claim ONLY what evidence directly proves. Track four layers separately:
-1. **Candidate behavior**: fixed version, real CLI/UI/service entrypoint, independent expectation, failure/recovery replay.
-2. **Target deployment**: read back deployed artifact, config, and enabled scope from the real target.
-3. **User task completion**: independent user runs a representative fresh sample without author help.
-4. **Observed value**: verify original user bottleneck improved in real follow-up use (record follow-up owner/window if deferred).
+Claim ONLY what evidence directly proves. Track 4 layers separately:
+1. **Candidate**: fixed version, real entrypoint, independent expectation, failure/recovery replay.
+2. **Deployed**: read back live artifact, config, and scope from target.
+3. **User task**: fresh representative sample run without author help.
+4. **Value**: confirm original bottleneck improved (log owner/window if deferred).
 
-- Proving a formal model ≠ proving runtime code: bind models to implementation via codegen or differential tests and list every unproven assumption.
-- Record static, mocked, real-service, native, and real-model results separately; missing env/auth/budget → `not_run` (never pass).
+- Run a one-command runtime self-check when available (errors, contract/layout/a11y faults).
+- Bind formal models to runtime via codegen/differential tests; list all unproven assumptions.
+- Separate static, mocked, real-service, native, and live-model runs; unrun → `not_run` (never pass).

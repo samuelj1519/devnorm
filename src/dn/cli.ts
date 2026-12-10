@@ -27,7 +27,7 @@ import {
 import { evaluateRoute } from "./route.ts";
 import { openStateDb } from "./state.ts";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
 function parseFlags(args: string[]): {
   positional: string[];
@@ -85,6 +85,8 @@ switch (cmd) {
     emit(
       initProjectHarness({
         cwd,
+        commitCmd: strFlag(flags, "commit"),
+        fixCmd: strFlag(flags, "fix"),
         quickCmd: strFlag(flags, "quick"),
         fullCmd: strFlag(flags, "full"),
         allowFile: strFlag(flags, "allow"),

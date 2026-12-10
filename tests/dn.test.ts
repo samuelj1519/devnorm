@@ -534,4 +534,86 @@ describe("dn Harness CLI core (route, review, atomic budget, report)", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("gateCommit prefers read-only commitCmd over quickCmd and surfaces fixHint on failure without mutating staged files", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-commitcmd-"));
+    const repo = path.join(tmp, "repo");
+    try {
+      gitOrThrow(["init", "-b", "main", repo]);
+      gitOrThrow(["config", "user.email", "a@test.local"], { cwd: repo });
+      gitOrThrow(["config", "user.name", "Author"], { cwd: repo });
+
+      const initRes = initProjectHarness({
+        cwd: repo,
+        commitCmd: "bun run format:check",
+        fixCmd: "bun run format:write",
+        quickCmd: "true",
+        fullCmd: "true",
+        installHooks: false,
+        force: true,
+      });
+      expect(initRes.ok).toBe(true);
+      const writtenCfg = JSON.parse(
+        readFileSync(path.join(repo, ".devnorm/config.json"), "utf8"),
+      ) as { commitCmd?: string[]; fixCmd?: string[] };
+      expect(writtenCfg.commitCmd).toEqual(["bun", "run", "format:check"]);
+      expect(writtenCfg.fixCmd).toEqual(["bun", "run", "format:write"]);
+
+      // Overwrite config with explicit array commands to test preference & fixHint precisely
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          commitCmd: ["sh", "-c", 'test "$(cat fmt.txt)" = "clean"'],
+          fixCmd: ["bun", "run", "format:write"],
+          quickCmd: ["sh", "-c", "exit 99"],
+          fullCmd: ["true"],
+          hooksInstalled: false,
+        }),
+      );
+      writeFileSync(path.join(repo, "fmt.txt"), "clean\n");
+      gitOrThrow(["add", "."], { cwd: repo });
+      gitOrThrow(["commit", "-m", "base"], { cwd: repo });
+
+      // Staged "clean" succeeds via commitCmd (ignoring failing quickCmd)
+      const passRes = gateCommit({ cwd: repo });
+      expect(passRes.ok).toBe(true);
+      expect(passRes.checkKind).toBe("commitCmd");
+      expect(passRes.fixHint).toBeNull();
+
+      // Staged "messy" fails commitCmd, surfaces fixHint, and leaves staged/working file untouched
+      writeFileSync(path.join(repo, "fmt.txt"), "messy\n");
+      gitOrThrow(["add", "fmt.txt"], { cwd: repo });
+      const failRes = gateCommit({ cwd: repo });
+      expect(failRes.ok).toBe(false);
+      expect(failRes.checkKind).toBe("commitCmd");
+      expect(failRes.fixHint).toBe("bun run format:write");
+      expect(failRes.fail.some((f) => f.startsWith("commitCmd exit="))).toBe(
+        true,
+      );
+      expect(readFileSync(path.join(repo, "fmt.txt"), "utf8")).toBe("messy\n");
+
+      // gateIntegrate also surfaces fixHint when fullCmd fails
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          commitCmd: ["true"],
+          fixCmd: ["bun", "run", "format:write"],
+          fullCmd: ["sh", "-c", "exit 1"],
+          hooksInstalled: false,
+        }),
+      );
+      const intFail = gateIntegrate({ cwd: repo, base: "main" });
+      expect(intFail.ok).toBe(false);
+      expect(intFail.fixHint).toBe("bun run format:write");
+
+      // Empty command arrays are rejected fail-closed by schema validation
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({ commitCmd: [] }),
+      );
+      expect(() => gateCommit({ cwd: repo })).toThrow();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

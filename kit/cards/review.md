@@ -2,6 +2,7 @@
 id: review
 rules: [formal-review-gate]
 sources: [standard/2-任务与协作流程.md]
+synced: 1.1.0
 ---
 # Independent Review (Non-Author)
 

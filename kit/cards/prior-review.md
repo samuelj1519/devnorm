@@ -2,6 +2,7 @@
 id: prior-review
 rules: [prior-design-review, simple-route]
 sources: [standard/2-任务与协作流程.md]
+synced: 1.1.0
 ---
 # Prior Design Review (Non-Author)
 

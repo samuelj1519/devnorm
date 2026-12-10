@@ -18,9 +18,11 @@ npx skills add samuelj1519/devnorm-kit -g
 chmod +x ~/.agents/skills/devnorm/bin/dn
 mkdir -p ~/.local/bin && ln -sf ~/.agents/skills/devnorm/bin/dn ~/.local/bin/dn
 dn init --quick "bun run verify:quick" --full "bun run verify"
+# 大型项目可额外分离极速只读提交检查与一键自愈命令：
+# dn init --commit "bun run format:check" --fix "bun run format:write" --quick "bun run verify:quick" --full "bun run verify"
 ```
 
-如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.0.0 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
+如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.1.0 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
 
 ### 阅读与维护本仓库
 

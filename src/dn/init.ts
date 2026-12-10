@@ -65,6 +65,8 @@ function resolveFallbackDn(explicit?: string | undefined): string {
 
 export function initProjectHarness(opts: {
   cwd: string;
+  commitCmd?: string | undefined;
+  fixCmd?: string | undefined;
   quickCmd?: string | undefined;
   fullCmd?: string | undefined;
   allowFile?: string | undefined;
@@ -132,8 +134,12 @@ export function initProjectHarness(opts: {
   if (!existsSync(configPath) || force) {
     mkdirSync(devnormDir, { recursive: true });
     const cfg: Record<string, unknown> = {};
+    const commit = splitCommand(opts.commitCmd);
+    const fix = splitCommand(opts.fixCmd);
     const quick = splitCommand(opts.quickCmd);
     const full = splitCommand(opts.fullCmd);
+    if (commit) cfg.commitCmd = commit;
+    if (fix) cfg.fixCmd = fix;
     if (quick) cfg.quickCmd = quick;
     if (full) cfg.fullCmd = full;
     if (opts.allowFile) cfg.allowFile = opts.allowFile;

@@ -21,8 +21,10 @@ import {
 import { openStateDb } from "./state.ts";
 
 const ProjectConfigSchema = z.object({
-  quickCmd: z.array(z.string().min(1)).optional(),
-  fullCmd: z.array(z.string().min(1)).optional(),
+  commitCmd: z.array(z.string().min(1)).min(1).optional(),
+  fixCmd: z.array(z.string().min(1)).min(1).optional(),
+  quickCmd: z.array(z.string().min(1)).min(1).optional(),
+  fullCmd: z.array(z.string().min(1)).min(1).optional(),
   allowFile: z.string().min(1).optional(),
   hooksInstalled: z.boolean().optional(),
 });
@@ -72,8 +74,9 @@ function materializeTreeIsolated(repoDir: string, treeSha: string): string {
 }
 
 /**
- * `dn gate commit`: checks exact staged tree (`git write-tree`) using test-guard + project quickCmd
- * in an isolated directory materialized from `stagedTree` (never contaminated by unstaged or untracked files).
+ * `dn gate commit`: checks exact staged tree (`git write-tree`) using test-guard + project
+ * read-only `commitCmd` (falling back to `quickCmd`) in an isolated directory materialized
+ * from `stagedTree` (never mutating staged/working files; suggests `fixCmd` on failure).
  */
 export function gateCommit(opts: { cwd: string }) {
   const cfg = loadProjectConfig(opts.cwd);
@@ -92,16 +95,26 @@ export function gateCommit(opts: { cwd: string }) {
     }
   }
 
+  const activeCmd = cfg?.commitCmd ?? cfg?.quickCmd;
+  const activeLabel = cfg?.commitCmd ? "commitCmd" : "quickCmd";
   let quickExit: number | null = null;
-  if (!cfg?.quickCmd) {
-    uncovered.push("quickCmd (missing .devnorm/config.json)");
+  let fixHint: string | null = null;
+  if (!activeCmd) {
+    uncovered.push(
+      cfg
+        ? "commitCmd/quickCmd (not configured in .devnorm/config.json)"
+        : "commitCmd/quickCmd (missing .devnorm/config.json)",
+    );
   } else {
     // Reject unstaged OR untracked drift if running directly; prefer isolated materialized staged tree
     const isoDir = materializeTreeIsolated(opts.cwd, stagedTree);
     try {
-      const r = runCmdInDir(cfg.quickCmd, isoDir);
+      const r = runCmdInDir(activeCmd, isoDir);
       quickExit = r.exit;
-      if (r.exit !== 0) fail.push(`quickCmd exit=${r.exit}: ${r.stderr}`);
+      if (r.exit !== 0) {
+        fail.push(`${activeLabel} exit=${r.exit}: ${r.stderr}`);
+        if (cfg?.fixCmd) fixHint = cfg.fixCmd.join(" ");
+      }
     } finally {
       rmSync(isoDir, { recursive: true, force: true });
     }
@@ -111,7 +124,9 @@ export function gateCommit(opts: { cwd: string }) {
     ok: fail.length === 0,
     gate: "commit",
     stagedTree,
+    checkKind: activeCmd ? activeLabel : null,
     quickExit,
+    fixHint,
     fail,
     uncovered,
   };
@@ -188,6 +203,7 @@ export function gateIntegrate(opts: {
     }
   }
 
+  let fixHint: string | null = null;
   if (!cfg?.fullCmd) {
     fail.push(
       "missing-fullCmd: target integration requires registered fullCmd in .devnorm/config.json",
@@ -196,7 +212,10 @@ export function gateIntegrate(opts: {
     const isoDir = materializeTreeIsolated(opts.cwd, combinedTree);
     try {
       const r = runCmdInDir(cfg.fullCmd, isoDir);
-      if (r.exit !== 0) fail.push(`fullCmd exit=${r.exit}: ${r.stderr}`);
+      if (r.exit !== 0) {
+        fail.push(`fullCmd exit=${r.exit}: ${r.stderr}`);
+        if (cfg.fixCmd) fixHint = cfg.fixCmd.join(" ");
+      }
     } finally {
       rmSync(isoDir, { recursive: true, force: true });
     }
@@ -208,6 +227,7 @@ export function gateIntegrate(opts: {
     baseSha,
     headSha,
     combinedTree,
+    fixHint,
     fail,
     uncovered,
   };
