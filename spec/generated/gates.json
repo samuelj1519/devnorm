@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "gates": [
+  {
+    "op": "commitTask",
+    "needsTrustedFull": false,
+    "requires": ["authorized", "stagedQuickCheck", "testGuard"],
+    "ruleId": "git-delivery"
+  },
+  {
+    "op": "pushTask",
+    "needsTrustedFull": false,
+    "requires": ["authorized", "remoteReadback"],
+    "ruleId": "git-delivery"
+  },
+  {
+    "op": "commitTarget",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "trustedFull(base,candidate)", "testGuard"],
+    "ruleId": "integration-trusted-full"
+  },
+  {
+    "op": "merge",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "priorReviewIfFormal", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"],
+    "ruleId": "integration-trusted-full"
+  },
+  {
+    "op": "publish",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "signedTag", "trustedFull(base,candidate)", "atomicPush", "twoRepoReadback"],
+    "ruleId": "git-delivery"
+  },
+  {
+    "op": "install",
+    "needsTrustedFull": false,
+    "requires": ["authorized", "verifiedArtifactHash"],
+    "ruleId": "git-delivery"
+  }
+  ]
+}

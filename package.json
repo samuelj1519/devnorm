@@ -1,0 +1,35 @@
+{
+  "name": "devnorm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.11",
+  "scripts": {
+    "spec:build": "bun --no-install scripts/spec/cli.ts build",
+    "spec:protocols": "bun --no-install scripts/spec/cli.ts protocols",
+    "check:standard": "bun --no-install scripts/kit/cli.ts check:standard",
+    "check:test-guard": "bun --no-install scripts/kit/cli.ts check:test-guard",
+    "typecheck": "bun --no-install ./node_modules/typescript/bin/tsc --noEmit",
+    "format:check": "bun --no-install ./node_modules/prettier/bin/prettier.cjs --cache --cache-location .cache/prettier --check src scripts tests package.json tsconfig.json",
+    "format:write": "bun --no-install ./node_modules/prettier/bin/prettier.cjs --write src scripts tests package.json tsconfig.json",
+    "test": "bun --no-install test ./tests/",
+    "eval:kit": "bun --no-install scripts/eval/cli.ts",
+    "build": "bun --no-install scripts/kit/cli.ts build",
+    "verify": "bun --no-install scripts/kit/cli.ts verify",
+    "verify:quick": "bun --no-install scripts/kit/cli.ts verify --affected",
+    "release": "bun --no-install scripts/kit/cli.ts release",
+    "verify-kit": "bun --no-install scripts/kit/cli.ts verify-kit",
+    "vendor:status": "bun --no-install scripts/kit/cli.ts vendor:status",
+    "sentinel": "bun --no-install scripts/kit/cli.ts sentinel",
+    "dn": "bun --no-install src/dn/cli.ts"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.11",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2"
+  }
+}

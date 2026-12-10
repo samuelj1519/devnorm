@@ -1,0 +1,21 @@
+# Contributing to DevNorm Kit
+
+**Do not open Pull Requests directly against `devnorm-kit`.**
+
+This repository (`samuelj1519/devnorm-kit`) is a **pure compiled projection** generated deterministically from [`samuelj1519/devnorm`](https://github.com/samuelj1519/devnorm). Any manual edit here will be overwritten on the next release and will break independent `verify-kit` verification.
+
+## How to Contribute
+
+1. Open issues, bug reports, or Pull Requests in the source repository:
+   - https://github.com/samuelj1519/devnorm
+2. Read `AGENTS.md` and `CONTRIBUTING.md` in the source repository before editing:
+   - Core rules (`spec/DevNormSpec/Rules.lean`) are verified by Lean 4 Core (`bun run spec:build`, 0 `sorryAx`).
+   - Stage micro-cards (`kit/cards/*.md`) must stay `≤ 250 tokens` each and map to valid Lean rule IDs.
+   - Run `bun run verify` and `bun run eval:kit` before submitting changes.
+3. Independently verify any compiled Kit tag in under 1 second:
+
+```sh
+git clone --branch {{tag}} --depth 1 https://github.com/samuelj1519/devnorm.git /tmp/devnorm-src
+(cd /tmp/devnorm-src && bun install --frozen-lockfile)
+bun --no-install /tmp/devnorm-src/scripts/kit/cli.ts verify-kit {{tag}} --source /tmp/devnorm-src --kit /tmp/devnorm-kit
+```

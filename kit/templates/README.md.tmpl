@@ -1,0 +1,137 @@
+# DevNorm Kit
+
+> Lean 4 verified workflow skills and deterministic `dn` Harness for AI coding agents — ~2.5k tokens total, zero framework bloat.
+
+**Release**: `{{tag}}` · **Source**: [samuelj1519/devnorm](https://github.com/samuelj1519/devnorm) (`{{sourceCommit}}`) · **Proofs**: {{theoremCount}} Lean 4 Core theorems (0 `sorryAx`) · **Build Hash**: `{{buildHash}}`
+
+---
+
+## Why DevNorm Kit?
+
+- **Deterministic rules live in `dn` (0 prompt tokens)**: 64-row Lean 4 routing table, candidate pinning, non-author review enforcement, comment/string-stripped 4-rule test protection, atomic SQLite dispatch budgets, and isolated Git tree gates.
+- **Ultra-lean progressive disclosure**: 1 routing entrypoint (`193 tokens`) + 12 lazy-loaded stage micro-cards (`≤250 tokens` each). Typical tasks load `~350–1,585 tokens`; the full agent-reachable kit is `~2.5k tokens`.
+- **Cross-agent & zero-trust verifiable**: built on the open Agent Skills standard (`~/.agents/skills/`), works across **Codex, Antigravity (`agy`), Grok, Claude Code, Cursor, and `omp`**, and every release is a pure compiled projection recomputable from source in `<1 second`.
+
+---
+
+## Install
+
+### 1. Install Skills (Recommended)
+
+```sh
+npx skills add samuelj1519/devnorm-kit -g
+```
+
+Works out of the box with **Codex**, **Antigravity (`agy`)**, **Grok**, **`omp`**, **Claude Code**, and **Cursor** (plugin manifests are also included at `.claude-plugin/plugin.json` and `.cursor-plugin/plugin.json`).
+
+### 2. Enable `dn` CLI & Cross-Host Git Hooks (Recommended)
+
+`skills/devnorm/bin/dn` is a single-file (~507 KB), zero-dependency executable requiring only Bun (`.bun-version`):
+
+```sh
+chmod +x ~/.agents/skills/devnorm/bin/dn
+mkdir -p ~/.local/bin && ln -sf ~/.agents/skills/devnorm/bin/dn ~/.local/bin/dn
+dn --version
+```
+
+In any Git repository, install `.devnorm/config.json` and universal Git hooks (`pre-commit` → `dn gate commit`, `pre-push` → `dn gate push`):
+
+```sh
+dn init --quick "bun run verify:quick" --full "bun run verify"
+```
+
+- Works even without `dn` on `PATH`—the router falls back to `bin/dn` inside the skill folder.
+- Existing unmanaged Git hooks are never overwritten unless you pass `--force`.
+- If hooks or `.devnorm/config.json` are absent, `dn` explicitly reports `uncovered` / `not_run` instead of silently passing.
+
+<details>
+<summary>Alternative: Offline / Tag-Pinned Git Install & Host Hooks</summary>
+
+For environments without Node/`npx` or strict tag-pinned installs:
+
+```sh
+git clone --branch {{tag}} --depth 1 https://github.com/samuelj1519/devnorm-kit.git /tmp/devnorm-kit
+mkdir -p ~/.agents/skills
+cp -R /tmp/devnorm-kit/skills/devnorm /tmp/devnorm-kit/skills/devnorm-recall /tmp/devnorm-kit/skills/devnorm-sources ~/.agents/skills/
+```
+
+- **Upgrading from older split-skill installs**: remove retired `devnorm-debug`, `devnorm-design`, `devnorm-interview`, `devnorm-review`, `devnorm-tdd`, and `devnorm-verify` folders from `~/.agents/skills/`.
+- **Optional host lifecycle hooks**: copy from `hooks/claude-settings.json` (Claude Code) or `hooks/cursor-hooks.json` (Cursor).
+
+</details>
+
+---
+
+## How It Works
+
+```text
+Task ──▶ dn route --task "..." (64-row Lean 4 truth table)
+           ├── direct  ──▶ bounded fix ──▶ dn guard tests ──▶ dn gate commit ──▶ dn report check
+           └── formal  ──▶ [prior-review if triggered] ──▶ read ONLY listed cards/*.md
+                           ──▶ dn candidate pin ──▶ non-author dn review open/sign
+                           ──▶ dn gate integrate --base main --require-review
+                           ──▶ dn gate push ──▶ dn report check
+```
+
+1. **Deterministic routing**: `dn route` classifies the task (`direct` / `formal`), flags mandatory non-author prior review, and lists the exact `cards/<id>.md` to load.
+2. **Code-enforced test protection**: `dn guard tests` strips comments, strings, regexes, and template text across JS/TS/Python/Rust/Go to block deleted tests, dropped assertions, new `.skip`/`.only`, and silent assertion edits alongside source changes.
+3. **Evidence Review**: formal tasks pin exact Git trees (`dn candidate pin`) and require non-author sign-off (`dn review open` / `sign`, with mandatory `handoff` if reviewer edits enter the candidate).
+4. **Honest closeout**: `dn report check` rejects silent passes whenever hooks or required checks are missing.
+
+---
+
+## What's Included
+
+### 3 Skills (`skills/`)
+
+| Skill | Invocation | Purpose |
+| --- | --- | --- |
+| `devnorm` | Auto / default entrypoint | 193-token router + 12 lazy-loaded stage micro-cards + bundled `bin/dn` Harness |
+| `devnorm-recall` | Explicit only (`disable-model-invocation: true`) | Recover prior decisions, context, and handoff state when resuming work |
+| `devnorm-sources` | Explicit only (`disable-model-invocation: true`) | Inspect authoritative standard sections, upstream references, and license attributions |
+
+### 12 Lazy-Loaded Stage Micro-Cards (`skills/devnorm/cards/`)
+
+| Stage | Cards | Loaded When |
+| --- | --- | --- |
+| **Planning & Design** | `prior-review`, `design` | Core user flows, trust boundaries, migrations, shared writes, or irreversible actions |
+| **Implementation & Testing** | `implement`, `tdd`, `debug` | Feature work, parsers/state machines (TDD + PBT/differential tests), or bug root-cause analysis |
+| **Review & Delivery** | `review`, `verify`, `close` | Non-author Evidence Review, 4-layer acceptance checks, isolated integration & atomic push |
+| **Specialized Operations** | `incident`, `metrics`, `ui`, `writing-zh` | Production recovery/lost acks, bounded dispatch budgets, WCAG/UI checks, Chinese technical docs |
+
+### The `dn` Harness CLI (`skills/devnorm/bin/dn`)
+
+| Command | Deterministic Guarantee |
+| --- | --- |
+| `dn init` | Scaffolds `.devnorm/config.json` and non-destructive Git `pre-commit` / `pre-push` hooks with bundled `bin/dn` + `bun` fallback |
+| `dn route` | Evaluates the Lean 4 64-row decision table + diff sensitive-path signals to pick `direct`/`formal` and minimal cards |
+| `dn explain [rule]` | Offline lookup of the 8 Lean 4 SSOT core rules, required guards, and proven theorem names |
+| `dn candidate pin` | Pins exact `HEAD` + staged Git tree SHA and author session into externalized SQLite WAL state |
+| `dn review <open\|handoff\|sign>` | Enforces `reviewer ≠ author`, rejects stale trees, and disqualifies reviewers whose edits enter the candidate |
+| `dn guard tests` | Lexical comment/string-stripped 4-rule test protection (`delete-or-rename`, `assertion-decrease`, `new-skip`, `source-and-assertion`) |
+| `dn gate <commit\|integrate\|push>` | Runs `quickCmd`/`fullCmd` on isolated materialized staged or merged Git trees; fails closed on push-URL sentinel or tampering |
+| `dn budget <init\|topup\|grant\|reserve\|settle\|check>` | Atomic SQLite `BEGIN IMMEDIATE` dispatch ledger isomorphic to `Dispatch.tla` (deduped causes, funding ≠ authority) |
+| `dn report check` | Validates final delivery JSON and blocks silent passes when hooks or checks are `uncovered` / `not_run` |
+| `dn hook <pre-bash\|post-bash\|stop>` | Ready-to-wire host lifecycle hooks (`hooks/claude-settings.json`, `hooks/cursor-hooks.json`) |
+
+---
+
+## Verify This Release (<1 s)
+
+This repository is a **pure compiled projection** of [samuelj1519/devnorm](https://github.com/samuelj1519/devnorm). Do not hand-edit files here—submit issues and PRs to the source repository (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+Recompute and verify byte-for-byte parity from source tag `{{tag}}` without trusting release logs:
+
+```sh
+git clone --branch {{tag}} --depth 1 https://github.com/samuelj1519/devnorm.git /tmp/devnorm-src
+(cd /tmp/devnorm-src && bun install --frozen-lockfile)
+bun --no-install /tmp/devnorm-src/scripts/kit/cli.ts verify-kit {{tag}} --source /tmp/devnorm-src --kit /tmp/devnorm-kit
+```
+
+---
+
+## Docs & Licenses
+
+- Provenance & verified tables: [release.json](release.json) · [decision.md](decision.md) · [gates.json](gates.json)
+- Community docs: [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- Own content is licensed under [MIT](LICENSE); third-party notices are preserved verbatim in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

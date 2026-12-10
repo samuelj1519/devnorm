@@ -1,0 +1,5 @@
+* text=auto eol=lf
+
+# Preserve the exact bytes produced by the verification tools.
+verification/当前结果/** -text -eol
+verification/当前结果/**/tlc.out -whitespace

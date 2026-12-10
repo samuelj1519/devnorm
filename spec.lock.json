@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "toolchain": "leanprover/lean4:v4.19.0",
+  "tla2toolsSha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "kernelTreeHash": "3060c5f0bd3a979ba4eb96233e7b89e16874a7ff8ed30392cd9bdf8cb287f60b",
+  "protocolsTreeHash": "6d2b53649506c8a21f18a79b20608e436a6953e1f9c10e69a40527adf1e3e3d4",
+  "outputs": {
+    "spec/generated/decision.md": "08e2cdc6a8045c5be8fd5e400bf06e5759cab65e017c2bd1dfd0f4f3e37c8b4c",
+    "spec/generated/gates.json": "4daee73c07b50d4e1928047f6e5bd979c01580cd2c71bbca19b55e7ad205f492",
+    "spec/generated/spec.json": "c11f753099fed232a702898b06aed159e0468783151e327c9b39c1055430f015",
+    "spec/protocols/Dispatch.cfg": "45362d75f8171f9a240541f4d438d2dd7792aa7608822ca3635b36ac3623a7b0",
+    "spec/protocols/InputGate.cfg": "66ffc58187cbfc849c4592f7f0e3ee476b6bbb1174ba9158afb2f3c62878131d",
+    "spec/protocols/ReleaseRefs.cfg": "e324262b4e0a116facf843094007317bff317c8bf27390c5050bb450d5347189",
+    "spec/protocols/Retry.cfg": "a3071f4fa4312e1248ae142e338866ef0686383637783a2c59b95e8d3ea99681"
+  },
+  "ruleBlockHashes": {
+    "simple-route": "c9eac870cf787974c7071a99c00c23ba6c6ab653ae22bbde28ca128d8f194462",
+    "prior-design-review": "808a12430e8eaa6178bd961e03d45aa15479e66df5c1213c028b6d145fb7dc82",
+    "test-protection": "a4c5995c201b565ba09fcb0b534e4fda9e739dd278b16a1d9fe46f9b50c966c7",
+    "formal-review-gate": "7375cb0ab3d07c79abcf4c9624d9ffdef0e18694e29828ffebdf139d0c38800c",
+    "integration-trusted-full": "56c8e4c8bced7834f6bbf5f8710ff7d9324faba647bdeb3bc25c41a136a3f302",
+    "production-recovery": "9dfcceffe32ee5afe5b03c6321670dbc4c086d5f19dbbe6bcd130b2909a046d6",
+    "git-delivery": "7ecba165efbdf90a1e316246d44044dd0a91e514438a9c917df39fe7c33dd536",
+    "bounded-dispatch": "3700c57731ce18d9ff6c0ea479a0e1bd586a85a531db9f1281fadb31256fc7ee"
+  }
+}

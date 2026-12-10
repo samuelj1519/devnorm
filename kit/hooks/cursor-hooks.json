@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "description": "Cursor CLI/Agent deterministic guard hooks delegating to `dn`.",
+  "permissions": {
+    "deny": [
+      "Shell(git push --force)",
+      "Shell(git push -f)",
+      "Shell(git reset --hard)",
+      "Shell(git commit --no-verify)",
+      "Shell(git commit --amend)",
+      "Shell(sudo)",
+      "Shell(npx)",
+      "Shell(bunx)"
+    ]
+  },
+  "hooks": {
+    "preCommit": "dn gate commit",
+    "prePush": "dn gate push",
+    "onStop": "dn report check"
+  }
+}
