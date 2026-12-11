@@ -91,6 +91,7 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
       for (const f of [
         "spec.lock.json",
         "README.md",
+        "README.zh-CN.md",
         "AGENTS.md",
         "CONTRIBUTING.md",
         "SECURITY.md",

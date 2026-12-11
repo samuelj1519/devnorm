@@ -1,5 +1,7 @@
 # Non-Author Prior Design Review Record: DevNorm 100× Lean & Formal Architecture Redesign
 
+> **Archive Note**: Historical pre-implementation design review record from the `v1.0.0` redesign. The referenced baseline commit `ad95e407` predates the clean `v1.0.0` root squash (`4f7f72b`).
+
 - **Review Role**: Independent Non-Author Prior Design Reviewer (`fb6b4c3f-cfa9-42a9-b8ad-82da70d0e78e`, per `AGENTS.md` and `standard/3-开发流程/3.2-需求与方案.md#方案与测试设计评审`)
 - **Date**: 2026-12-10
 - **Repository Baseline**: `devnorm` HEAD `ad95e407030ea1b7a98ebd6782b6a8157d7856ae`

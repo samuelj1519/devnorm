@@ -280,6 +280,7 @@ export function checkStandard(rootDir: string): StandardCheckResult {
     ...collectMarkdownFiles(path.join(rootDir, "docs")),
     ...[
       "README.md",
+      "README.zh-CN.md",
       "AGENTS.md",
       "CONTRIBUTING.md",
       "SECURITY.md",

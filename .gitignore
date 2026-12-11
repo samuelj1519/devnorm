@@ -4,8 +4,6 @@ __pycache__/
 
 /verification/tmp/
 /verification/临时*/
-# TLC model-checker scratch state.
-/verification/models/states/
 /states/
 
 /node_modules/
@@ -14,8 +12,5 @@ __pycache__/
 /spec/.lake/
 /spec/lake-manifest.json
 
-# Materialized evidence is restored from versioned, verified evidence objects.
-/verification/当前结果/
-/verification/文档检查.json
-/design/技能交付/verification/
-/delivery/updates/
+/.claude/
+/.mimocode/
