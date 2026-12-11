@@ -54,7 +54,7 @@ For environments without Node/`npx` or strict tag-pinned installs:
 ```sh
 git clone --branch {{tag}} --depth 1 https://github.com/samuelj1519/devnorm-kit.git /tmp/devnorm-kit
 mkdir -p ~/.agents/skills
-cp -R /tmp/devnorm-kit/skills/devnorm /tmp/devnorm-kit/skills/devnorm-recall ~/.agents/skills/
+cp -R /tmp/devnorm-kit/skills/devnorm /tmp/devnorm-kit/skills/devnorm-recall /tmp/devnorm-kit/skills/devnorm-adopt ~/.agents/skills/
 ```
 
 - **Upgrading from older installs**: remove retired `devnorm-sources`, `devnorm-debug`, `devnorm-design`, `devnorm-interview`, `devnorm-review`, `devnorm-tdd`, and `devnorm-verify` folders from `~/.agents/skills/`.
@@ -84,12 +84,13 @@ Task ──▶ dn route --task "..." (64-row Lean 4 truth table)
 
 ## What's Included
 
-### 2 Skills (`skills/`)
+### 3 Skills (`skills/`)
 
 | Skill | Invocation | Purpose |
 | --- | --- | --- |
 | `devnorm` | Auto / default entrypoint | 193-token router + 12 lazy-loaded stage micro-cards + bundled `bin/dn` Harness |
 | `devnorm-recall` | Explicit only (`disable-model-invocation: true`) | Recover prior decisions, context, and handoff state when resuming work |
+| `devnorm-adopt` | Explicit only (`disable-model-invocation: true`) | Audit a legacy repo with `dn audit`, trim over-engineered gates, and plan vertical-slice adoption |
 
 ### 12 Lazy-Loaded Stage Micro-Cards (`skills/devnorm/cards/`)
 
@@ -105,6 +106,7 @@ Task ──▶ dn route --task "..." (64-row Lean 4 truth table)
 | Command | Deterministic Guarantee |
 | --- | --- |
 | `dn init` | Scaffolds `.devnorm/config.json` (`commitCmd`, `fixCmd`, `quickCmd`, `fullCmd`, optional `roles`) and non-destructive Git `pre-commit` / `pre-push` hooks with bundled `bin/dn` + `bun` fallback |
+| `dn audit` | Read-only legacy-repo readiness audit (Git/hooks, lockfiles, large blobs, `test-guard` gaps, CI floor, optional `--probe` in isolated `git archive` tree) |
 | `dn route` | Evaluates the Lean 4 64-row decision table + diff sensitive-path signals to pick `direct`/`formal`, minimal cards, and host-agnostic `recommended_roles` |
 | `dn explain [rule]` | Offline lookup of the 8 Lean 4 SSOT core rules, required guards, and proven theorem names |
 | `dn candidate pin` | Pins exact `HEAD` + staged Git tree SHA and author session into externalized SQLite WAL state |

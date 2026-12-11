@@ -14,7 +14,7 @@ import {
   type RolesMap,
 } from "./gates.ts";
 
-const HOOK_MARKER = "# devnorm-managed-hook";
+export const HOOK_MARKER = "# devnorm-managed-hook";
 
 export function parseRoleSpec(
   raw: string,

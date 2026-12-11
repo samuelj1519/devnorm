@@ -5,6 +5,15 @@ import type { SpecIr } from "../spec/schema.ts";
 
 export const MAX_ROUTER_TOKENS = 200;
 export const MAX_CARD_TOKENS = 250;
+export const MAX_EXPLICIT_SKILL_TOKENS = 250;
+
+export interface ExplicitSkillMeta {
+  name: string;
+  file: string;
+  description: string;
+  raw: string;
+  estimatedTokens: number;
+}
 
 export interface CardMeta {
   id: string;
@@ -180,6 +189,93 @@ export function loadAndValidateKitCards(
   }
 
   return { routerRaw, routerTokens, cards, errors };
+}
+
+const EXPLICIT_SKILL_NAME_RE = /^[a-z0-9-]+$/;
+
+/**
+ * Discover and validate all explicit-only auxiliary skills under `kit/explicit/<name>/SKILL.md`.
+ * Enforces `disable-model-invocation: true`, raw token cap (<= 250), LF-only hygiene, and zero forbidden links.
+ */
+export function loadAndValidateExplicitSkills(rootDir: string): {
+  skills: ExplicitSkillMeta[];
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const skills: ExplicitSkillMeta[] = [];
+  const explicitDir = path.join(rootDir, "kit", "explicit");
+  if (!existsSync(explicitDir)) {
+    return {
+      skills,
+      errors: ["Missing kit/explicit directory (expected >= 1 explicit skill)"],
+    };
+  }
+
+  const entries = readdirSync(explicitDir, { withFileTypes: true }).sort(
+    (a, b) => a.name.localeCompare(b.name),
+  );
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      errors.push(
+        `Unexpected non-directory entry in kit/explicit: ${entry.name}`,
+      );
+      continue;
+    }
+    const dirName = entry.name;
+    if (!EXPLICIT_SKILL_NAME_RE.test(dirName) || dirName === "devnorm") {
+      errors.push(`Invalid explicit skill directory name: ${dirName}`);
+      continue;
+    }
+    const relFile = `kit/explicit/${dirName}/SKILL.md`;
+    const skillPath = path.join(explicitDir, dirName, "SKILL.md");
+    if (!existsSync(skillPath)) {
+      errors.push(`Missing explicit skill entrypoint: ${relFile}`);
+      continue;
+    }
+    const raw = readFileSync(skillPath, "utf8");
+    if (raw.includes("\r\n")) {
+      errors.push(`CRLF line ending found in ${relFile}`);
+    }
+    const { meta } = parseFrontmatter(raw);
+    if (meta.name !== dirName) {
+      errors.push(
+        `${relFile} frontmatter \`name\` (${meta.name ?? "missing"}) must match directory \`${dirName}\``,
+      );
+    }
+    const description = (meta.description ?? "").trim();
+    if (!description) {
+      errors.push(`${relFile} must declare a non-empty \`description:\``);
+    }
+    if (meta["disable-model-invocation"] !== "true") {
+      errors.push(`${relFile} must declare \`disable-model-invocation: true\``);
+    }
+    const tokens = estimateTokens(raw);
+    if (tokens > MAX_EXPLICIT_SKILL_TOKENS) {
+      errors.push(
+        `${relFile} exceeds raw token cap: ${tokens} > ${MAX_EXPLICIT_SKILL_TOKENS}`,
+      );
+    }
+    for (const re of FORBIDDEN_SKILL_LINK_PATTERNS) {
+      if (re.test(raw)) {
+        errors.push(
+          `${relFile} contains forbidden reachable reference matching ${re}`,
+        );
+      }
+    }
+    skills.push({
+      name: dirName,
+      file: relFile,
+      description,
+      raw,
+      estimatedTokens: tokens,
+    });
+  }
+
+  if (skills.length === 0) {
+    errors.push("kit/explicit must contain at least one explicit skill");
+  }
+
+  return { skills, errors };
 }
 
 /**

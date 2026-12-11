@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { loadAndValidateKitCards } from "../kit/cards.ts";
+import {
+  loadAndValidateExplicitSkills,
+  loadAndValidateKitCards,
+} from "../kit/cards.ts";
 import { sha256Bytes, sha256File } from "../shared/hash.ts";
 import {
   PINNED_TLA2TOOLS_SHA256,
@@ -21,6 +24,7 @@ export interface StandardCheckResult {
   checkedFiles: number;
   checkedRules: number;
   checkedCards: number;
+  checkedExplicitSkills: number;
 }
 
 function collectMarkdownFiles(dir: string): string[] {
@@ -85,6 +89,7 @@ export function checkStandard(rootDir: string): StandardCheckResult {
       checkedFiles: 0,
       checkedRules: 0,
       checkedCards: 0,
+      checkedExplicitSkills: 0,
     };
   }
   if (!existsSync(irPath)) {
@@ -95,6 +100,7 @@ export function checkStandard(rootDir: string): StandardCheckResult {
       checkedFiles: 0,
       checkedRules: 0,
       checkedCards: 0,
+      checkedExplicitSkills: 0,
     };
   }
 
@@ -165,9 +171,11 @@ export function checkStandard(rootDir: string): StandardCheckResult {
     }
   }
 
-  // 3. Validate Kit micro-cards & router (C-Rule-Sync)
+  // 3. Validate Kit micro-cards, router & explicit auxiliary skills (C-Rule-Sync)
   const kitCheck = loadAndValidateKitCards(rootDir, ir);
   errors.push(...kitCheck.errors);
+  const explicitCheck = loadAndValidateExplicitSkills(rootDir);
+  errors.push(...explicitCheck.errors);
 
   // 4. Structural invariants on `standard/` (README + 5 concise chapters, 12 principles, 11 UI checks w/ WCAG literals)
   const requiredChapters = [
@@ -359,5 +367,6 @@ export function checkStandard(rootDir: string): StandardCheckResult {
     checkedFiles: mdFiles.length,
     checkedRules: ir.rules.length,
     checkedCards: kitCheck.cards.length,
+    checkedExplicitSkills: explicitCheck.skills.length,
   };
 }

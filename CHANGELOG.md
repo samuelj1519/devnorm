@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (2026-12-11)
+
+新增存量项目只读接入诊断命令 `dn audit` 与显式按需接入能力包 `devnorm-adopt`，补齐显式技能确定性校验与老项目渐进接入指引（全量向下兼容 `1.2.x`，日常路由与 12 张阶段微卡片 Token 零增长）：
+
+### `dn` Harness（`src/dn/`）
+- **存量项目只读诊断 `dn audit`**：新增 `dn audit [--cwd <dir>] [--format json|md] [--probe] [--large-file-mb <N>] [--probe-timeout-ms <ms>]`，离线只读扫描 Git 状态、大体积跟踪 blob（`-z` NUL 路径并过滤子模块）、未纳管 Git hooks 与 `core.hooksPath`、锁文件、`test-guard` 未覆盖语言/测试候选、CI 兜底与 `AGENTS.md` 体积，并对磁盘读取施加正则文件、`realpathSync` 路径约束与 1 MiB 上限；支持显式 `--probe` 在隔离 `git archive` 目录中有界超时试跑项目命令。
+- **隔离树临时目录清理修复**：导出并修复 `materializeTreeIsolated` 异常路径下的临时目录泄漏。
+
+### 显式能力包与编译器（`kit/explicit/`、`src/kit/`、`src/spec/`）
+- **显式接入技能 `devnorm-adopt`**：新增 `kit/explicit/devnorm-adopt/SKILL.md`（`disable-model-invocation: true`，245 raw tokens），围绕 `dn audit` 摸底、历史门禁「准入 4 问」退场审批、基线冻结与垂直切片拆单编排老项目冷启动，所有实际修改严格交回主 `devnorm` 流程执行。
+- **显式技能自动校验与投影**：`src/kit/cards.ts` 新增 `loadAndValidateExplicitSkills`（校验 `disable-model-invocation: true`、目录名对齐、≤250 raw tokens、LF 换行与零禁止外链），接入 `check:standard` 与 `buildKit` 自动投影独立 `SKILL.md` 与 `THIRD_PARTY_NOTICES.md`。
+
+### 标准与接入模板（`standard/`、`templates/`）
+- 在 `standard/2-任务与协作流程.md`（§2.1）与 `templates/项目接入.md` 串联存量项目渐进接入要点与核对清单。
+
 ## 1.2.0 (2026-12-11)
 
 补齐跨宿主角色档位路由、确定性会话交接快照、轻量化方案拷问/垂直切片/收口去水，并首次实测跑通全部 4 个 TLA+ 并发协议与守卫变异检查（全量向下兼容 `1.1.x`）：

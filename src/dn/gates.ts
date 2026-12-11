@@ -45,7 +45,7 @@ export const RolesMapSchema = z
   .strict();
 export type RolesMap = z.infer<typeof RolesMapSchema>;
 
-const ProjectConfigSchema = z.object({
+export const ProjectConfigSchema = z.object({
   commitCmd: z.array(z.string().min(1)).min(1).optional(),
   fixCmd: z.array(z.string().min(1)).min(1).optional(),
   quickCmd: z.array(z.string().min(1)).min(1).optional(),
@@ -78,25 +78,34 @@ function runCmdInDir(
  * Materialize an exact Git tree SHA into an isolated temp directory via `git archive | tar -x`
  * (linking `node_modules` read-only if present so project checks run against exact tree bytes).
  */
-function materializeTreeIsolated(repoDir: string, treeSha: string): string {
+export function materializeTreeIsolated(
+  repoDir: string,
+  treeSha: string,
+): string {
   const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-iso-"));
-  const tarBuf = gitBuffer(["archive", "--format=tar", treeSha], {
-    cwd: repoDir,
-  });
-  const untar = spawnSync("tar", ["-xf", "-", "-C", tmp], {
-    input: tarBuf,
-    encoding: "utf8",
-  });
-  if ((untar.status ?? 1) !== 0) {
+  try {
+    const tarBuf = gitBuffer(["archive", "--format=tar", treeSha], {
+      cwd: repoDir,
+    });
+    const untar = spawnSync("tar", ["-xf", "-", "-C", tmp], {
+      input: tarBuf,
+      encoding: "utf8",
+    });
+    if ((untar.status ?? 1) !== 0) {
+      throw new Error(
+        `tar extract failed for tree ${treeSha}: ${untar.stderr}`,
+      );
+    }
+    const srcNm = path.join(repoDir, "node_modules");
+    const dstNm = path.join(tmp, "node_modules");
+    if (existsSync(srcNm) && !existsSync(dstNm)) {
+      symlinkSync(srcNm, dstNm);
+    }
+    return tmp;
+  } catch (err) {
     rmSync(tmp, { recursive: true, force: true });
-    throw new Error(`tar extract failed for tree ${treeSha}: ${untar.stderr}`);
+    throw err;
   }
-  const srcNm = path.join(repoDir, "node_modules");
-  const dstNm = path.join(tmp, "node_modules");
-  if (existsSync(srcNm) && !existsSync(dstNm)) {
-    symlinkSync(srcNm, dstNm);
-  }
-  return tmp;
 }
 
 /**

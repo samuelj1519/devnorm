@@ -6,11 +6,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { auditProject } from "../src/dn/audit.ts";
 import {
   checkBudget,
   grantBudgetAuthority,
@@ -1040,6 +1043,261 @@ describe("dn Harness CLI core (route, review, atomic budget, report)", () => {
         "missing-state-tables:",
       );
       expect(degraded.markdown).toContain("HEAD `none`");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("dn audit: read-only legacy readiness audit, blind-spot detection, isolated --probe, and fail-closed CLI", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-audit-"));
+    try {
+      const cliPath = path.resolve(import.meta.dir, "../src/dn/cli.ts");
+
+      // 1. Invalid / nonexistent --cwd fails closed
+      const missingCwd = auditProject({
+        cwd: path.join(tmp, "does-not-exist"),
+      });
+      expect(missingCwd.ok).toBe(false);
+      const regularFile = path.join(tmp, "plain.txt");
+      writeFileSync(regularFile, "not-a-dir");
+      expect(auditProject({ cwd: regularFile }).ok).toBe(false);
+
+      // 2. Non-Git directory + malformed .devnorm/config.json degrades gracefully
+      const nonGit = path.join(tmp, "non-git");
+      mkdirSync(path.join(nonGit, ".devnorm"), { recursive: true });
+      writeFileSync(path.join(nonGit, ".devnorm/config.json"), "{broken");
+      const nonGitRes = auditProject({ cwd: nonGit, probe: true });
+      expect(nonGitRes.ok).toBe(true);
+      if (!nonGitRes.ok) throw new Error("non-git audit failed");
+      expect(nonGitRes.report.repo.isGit).toBe(false);
+      expect(nonGitRes.report.blockers).toContain("not-a-git-repository");
+      expect(nonGitRes.report.config.error).toContain(
+        "invalid-project-config:",
+      );
+      expect(nonGitRes.report.probe.status).toBe("not_run");
+      expect(nonGitRes.report.probe.reason).toBe("not-a-git-repository");
+
+      // 3. Unborn HEAD Git repo (0 commits, staged files) degrades cleanly
+      const unborn = path.join(tmp, "unborn-repo");
+      mkdirSync(path.join(unborn, "src"), { recursive: true });
+      gitOrThrow(["init", "-b", "main", unborn]);
+      writeFileSync(path.join(unborn, "src/index.ts"), "export const x = 1;\n");
+      gitOrThrow(["add", "src/index.ts"], { cwd: unborn });
+      const unbornRes = auditProject({ cwd: unborn, probe: true });
+      expect(unbornRes.ok).toBe(true);
+      if (!unbornRes.ok) throw new Error("unborn audit failed");
+      expect(unbornRes.report.repo.isGit).toBe(true);
+      expect(unbornRes.report.repo.headSha).toBeNull();
+      expect(unbornRes.report.tests.sourceBasis).toBe("git-index");
+      expect(unbornRes.report.tests.sourceFiles).toBe(1);
+      expect(unbornRes.report.uncovered).toContain(
+        "zero-guarded-test-files-detected",
+      );
+      expect(unbornRes.report.probe.status).toBe("not_run");
+      expect(unbornRes.report.probe.reason).toBe("unborn-head");
+
+      // 4. Rich legacy repo: CJK paths, large blob, unmanaged hook + core.hooksPath,
+      //    unguarded Java test (must NOT be double-counted as source!), unsupported .rb ext,
+      //    oversized AGENTS.md, subdir --cwd normalization, and --probe fail/pass/timeout
+      const repo = path.join(tmp, "legacy-repo");
+      mkdirSync(path.join(repo, "src/sub"), { recursive: true });
+      mkdirSync(path.join(repo, "src/test"), { recursive: true });
+      mkdirSync(path.join(repo, "tests"), { recursive: true });
+      mkdirSync(path.join(repo, "scripts"), { recursive: true });
+      mkdirSync(path.join(repo, ".husky"), { recursive: true });
+      mkdirSync(path.join(repo, ".github/workflows"), { recursive: true });
+      gitOrThrow(["init", "-b", "main", repo]);
+      gitOrThrow(["config", "user.email", "legacy@test.local"], { cwd: repo });
+      gitOrThrow(["config", "user.name", "Legacy"], { cwd: repo });
+      gitOrThrow(["config", "core.hooksPath", ".husky"], { cwd: repo });
+
+      writeFileSync(
+        path.join(repo, ".husky/pre-commit"),
+        "#!/bin/sh\necho old\n",
+      );
+      chmodSync(path.join(repo, ".husky/pre-commit"), 0o755);
+      writeFileSync(path.join(repo, "src/app.ts"), "export const v = 1;\n");
+      writeFileSync(
+        path.join(repo, "tests/app.test.ts"),
+        "expect(1).toBe(1);\n",
+      );
+      writeFileSync(
+        path.join(repo, "src/test/AppTest.java"),
+        "class AppTest {}\n",
+      );
+      writeFileSync(path.join(repo, "scripts/deploy.rb"), "puts 'hi'\n");
+      writeFileSync(path.join(repo, "标准 文档.md"), "# CJK space doc\n");
+      writeFileSync(path.join(repo, "big.bin"), "x".repeat(20_000));
+      writeFileSync(
+        path.join(repo, "AGENTS.md"),
+        Array.from({ length: 130 }, (_, i) => `line ${i}`).join("\n"),
+      );
+      writeFileSync(
+        path.join(repo, ".github/workflows/ci.yml"),
+        "name: CI\njobs:\n  test:\n    steps:\n      - run: echo hi\n",
+      );
+      // Configure a commitCmd that wrongly relies on `.git/HEAD` (fails in isolated git archive!)
+      mkdirSync(path.join(repo, ".devnorm"), { recursive: true });
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          commitCmd: ["test", "-f", ".git/HEAD"],
+          fullCmd: ["true"],
+          hooksInstalled: false,
+        }),
+      );
+      gitOrThrow(["add", "."], { cwd: repo });
+      gitOrThrow(["commit", "-m", "init legacy"], { cwd: repo });
+
+      const statusBefore = gitOrThrow(["status", "--porcelain"], { cwd: repo });
+      // Run from nested subdir to confirm repoRoot normalization
+      const auditSub = auditProject({
+        cwd: path.join(repo, "src/sub"),
+        largeFileMb: 0.01,
+        probe: true,
+      });
+      expect(auditSub.ok).toBe(true);
+      if (!auditSub.ok) throw new Error("legacy audit failed");
+      const r = auditSub.report;
+      expect(r.repo.repoRoot).toBe(realpathSync(repo));
+      expect(r.repo.largeBlobTotal).toBe(1);
+      expect(r.repo.largeBlobs[0]?.path).toBe("big.bin");
+      expect(r.hooks.customHooksPath).toBe(".husky");
+      expect(r.hooks.preCommit).toBe("unmanaged");
+      expect(r.hooks.prePush).toBe("missing");
+      expect(r.tests.guardedTestFiles).toBe(1);
+      expect(r.tests.sourceFiles).toBe(1);
+      expect(r.tests.unguardedTestCandidates).toEqual([
+        "src/test/AppTest.java",
+      ]);
+      expect(r.tests.unsupportedSourceExts).toEqual([".rb"]);
+      expect(r.ci.files).toEqual([".github/workflows/ci.yml"]);
+      expect(r.ci.hasTestGuard).toBe(false);
+      expect(r.docs.agentsMdPresent).toBe(true);
+      expect(r.docs.agentsMdOversized).toBe(true);
+      expect(r.blockers).toContain("existing-unmanaged-pre-commit-hook");
+      expect(r.blockers).toContain("isolated-probe-failed");
+      expect(r.probe.status).toBe("failed");
+      expect(r.probe.results[0]?.kind).toBe("commitCmd");
+      expect(r.probe.results[0]?.ok).toBe(false);
+      expect(r.probe.results[1]?.kind).toBe("fullCmd");
+      expect(r.probe.results[1]?.ok).toBe(true);
+      expect(r.recommendedSlices.length).toBeGreaterThanOrEqual(3);
+
+      // Strictly read-only guarantee
+      expect(gitOrThrow(["status", "--porcelain"], { cwd: repo })).toBe(
+        statusBefore,
+      );
+
+      // 5. Probe timeout enforcement (bounded execution, never hangs)
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          fullCmd: ["sleep", "5"],
+          hooksInstalled: false,
+        }),
+      );
+      const timed = auditProject({
+        cwd: repo,
+        probe: true,
+        probeTimeoutMs: 60,
+      });
+      expect(timed.ok).toBe(true);
+      if (!timed.ok) throw new Error("timeout audit failed");
+      expect(timed.report.probe.status).toBe("failed");
+      expect(timed.report.probe.results[0]?.timedOut).toBe(true);
+
+      // 6. Probe pass + CI test-guard detection + CLI markdown & fail-closed flags
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          commitCmd: ["true"],
+          fullCmd: ["true"],
+          hooksInstalled: true,
+        }),
+      );
+      writeFileSync(
+        path.join(repo, ".github/workflows/ci.yml"),
+        "name: CI\njobs:\n  test:\n    steps:\n      - run: dn guard tests --base main\n",
+      );
+      const cleanProbe = auditProject({ cwd: repo, probe: true });
+      expect(cleanProbe.ok).toBe(true);
+      if (!cleanProbe.ok) throw new Error("clean probe failed");
+      expect(cleanProbe.report.probe.status).toBe("passed");
+      expect(cleanProbe.report.ci.hasTestGuard).toBe(true);
+
+      const mdCli = spawnSync(
+        process.execPath,
+        ["--no-install", cliPath, "audit", "--cwd", repo, "--format", "md"],
+        { encoding: "utf8" },
+      );
+      expect(mdCli.status).toBe(0);
+      expect(mdCli.stdout).toContain("# DevNorm Legacy Adoption Audit");
+      expect(mdCli.stdout).toContain("core.hooksPath=`.husky`");
+
+      for (const badArgs of [
+        ["audit", "extra-pos"],
+        ["audit", "--cwd", repo, "--probe", "yes"],
+        ["audit", "--cwd"],
+        ["audit", "--cwd", "   "],
+        ["audit", "--cwd", repo, "--format", "yaml"],
+        ["audit", "--cwd", repo, "--large-file-mb"],
+        ["audit", "--cwd", repo, "--large-file-mb", "0"],
+        ["audit", "--cwd", repo, "--large-file-mb", "abc"],
+        ["audit", "--cwd", repo, "--probe-timeout-ms", "-5"],
+        ["audit", "--cwd", repo, "--probe-timeout-ms", "0.4"],
+        ["audit", "--cwd", repo, "--unknown-opt"],
+      ]) {
+        const bad = spawnSync(
+          process.execPath,
+          ["--no-install", cliPath, ...badArgs],
+          { encoding: "utf8" },
+        );
+        expect(bad.status).toBe(2);
+      }
+
+      // 7. Regression: AGENTS.md exact 120 lines with trailing newline is NOT oversized,
+      //    and .devnorm/config.json symlink escaping repoRoot is blocked without leaking target bytes
+      writeFileSync(
+        path.join(repo, "AGENTS.md"),
+        Array.from({ length: 120 }, (_, i) => `line ${i + 1}`).join("\n") +
+          "\n",
+      );
+      const exact120 = auditProject({ cwd: repo });
+      expect(exact120.ok).toBe(true);
+      if (!exact120.ok) throw new Error("exact 120 audit failed");
+      expect(exact120.report.docs.agentsMdLines).toBe(120);
+      expect(exact120.report.docs.agentsMdOversized).toBe(false);
+
+      const secretOutside = path.join(tmp, "outside-secret.txt");
+      writeFileSync(secretOutside, "TOP_SECRET_LEAK_MARKER");
+      const escRepo = path.join(tmp, "esc-repo");
+      mkdirSync(path.join(escRepo, ".devnorm"), { recursive: true });
+      symlinkSync(secretOutside, path.join(escRepo, ".devnorm/config.json"));
+      const escAudit = auditProject({ cwd: escRepo });
+      expect(escAudit.ok).toBe(true);
+      if (!escAudit.ok) throw new Error("escape audit failed");
+      expect(escAudit.report.config.present).toBe(true);
+      expect(escAudit.report.config.error).toBe(
+        "invalid-project-config:unsafe-or-oversized-file",
+      );
+      expect(escAudit.report.config.error).not.toContain(
+        "TOP_SECRET_LEAK_MARKER",
+      );
+      expect(auditProject({ cwd: repo, probeTimeoutMs: 0.4 }).ok).toBe(false);
+
+      const badDirCli = spawnSync(
+        process.execPath,
+        [
+          "--no-install",
+          cliPath,
+          "audit",
+          "--cwd",
+          path.join(tmp, "nonexistent-dir"),
+        ],
+        { encoding: "utf8" },
+      );
+      expect(badDirCli.status).toBe(1);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

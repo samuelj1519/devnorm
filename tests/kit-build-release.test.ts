@@ -548,4 +548,53 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("buildKit projects explicit devnorm-adopt skill with notices and standalone bin/dn audit", async () => {
+    const built = await buildKit(rootDir, {
+      version: "5.2.0",
+      dirty: false,
+      sourceCommit: "c".repeat(40),
+      sourceTree: "d".repeat(40),
+    });
+    const dec = new TextDecoder();
+
+    expect(built.stats.explicitSkillCount).toBe(2);
+    const adoptSkill = built.files.get("skills/devnorm-adopt/SKILL.md");
+    expect(adoptSkill).toBeDefined();
+    const adoptText = dec.decode(adoptSkill!.bytes);
+    expect(adoptText).toContain("name: devnorm-adopt");
+    expect(adoptText).toContain("disable-model-invocation: true");
+    expect(adoptText).toContain("dn audit");
+
+    const adoptNotice = built.files.get(
+      "skills/devnorm-adopt/THIRD_PARTY_NOTICES.md",
+    );
+    expect(adoptNotice).toBeDefined();
+    expect(dec.decode(adoptNotice!.bytes)).toContain("Apache License");
+
+    const kitReadme = dec.decode(built.files.get("README.md")!.bytes);
+    expect(kitReadme).toContain("devnorm-adopt");
+    expect(kitReadme).toContain("dn audit");
+
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-adopt-bin-"));
+    try {
+      await buildKit(rootDir, { version: "5.2.0", dirty: true, outDir: tmp });
+      const dnBin = path.join(tmp, "skills/devnorm/bin/dn");
+      const r = spawnSync(dnBin, ["audit", "--cwd", rootDir], {
+        cwd: tmp,
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      const parsed = JSON.parse(r.stdout.trim()) as {
+        ok: boolean;
+        repo: { isGit: boolean };
+        ci: { hasTestGuard: boolean };
+      };
+      expect(parsed.ok).toBe(true);
+      expect(parsed.repo.isGit).toBe(true);
+      expect(parsed.ci.hasTestGuard).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

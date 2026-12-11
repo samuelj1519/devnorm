@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import specIr from "../../spec/generated/spec.json";
 import { runGitTestGuard } from "../guard/test-guard.ts";
+import { auditProject } from "./audit.ts";
 import {
   checkBudget,
   grantBudgetAuthority,
@@ -28,7 +29,7 @@ import {
 import { evaluateRoute } from "./route.ts";
 import { openStateDb } from "./state.ts";
 
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 
 function parseFlags(args: string[]): {
   positional: string[];
@@ -109,6 +110,83 @@ switch (cmd) {
         force: Boolean(flags.force),
       }),
     );
+  }
+  case "audit": {
+    if (positional.length > 1) {
+      emit(
+        { ok: false, error: `unexpected-positional-arg:${positional[1]}` },
+        2,
+      );
+    }
+    const allowedAuditFlags = new Set([
+      "cwd",
+      "format",
+      "probe",
+      "large-file-mb",
+      "probe-timeout-ms",
+    ]);
+    for (const key of Object.keys(flags)) {
+      if (!allowedAuditFlags.has(key)) {
+        emit({ ok: false, error: `unknown-flag:--${key}` }, 2);
+      }
+    }
+    const reqVal = (k: string): string | undefined => {
+      const v = flags[k];
+      if (v === true) {
+        emit({ ok: false, error: `missing-value:--${k}` }, 2);
+      }
+      return typeof v === "string" ? v : undefined;
+    };
+    const auditCwdRaw = reqVal("cwd");
+    if (auditCwdRaw !== undefined && !auditCwdRaw.trim()) {
+      emit({ ok: false, error: "empty-value:--cwd" }, 2);
+    }
+    const fmtRaw = reqVal("format") ?? "json";
+    if (fmtRaw !== "json" && fmtRaw !== "md") {
+      emit({ ok: false, error: "invalid-format: use json|md" }, 2);
+    }
+    if (flags.probe !== undefined && flags.probe !== true) {
+      emit({ ok: false, error: "invalid-flag:--probe-takes-no-value" }, 2);
+    }
+    const largeMbRaw = reqVal("large-file-mb");
+    let largeFileMb: number | undefined;
+    if (largeMbRaw !== undefined) {
+      const n = Number(largeMbRaw);
+      if (!largeMbRaw.trim() || !Number.isFinite(n) || n <= 0) {
+        emit({ ok: false, error: "invalid-large-file-mb: positive number" }, 2);
+      }
+      largeFileMb = n;
+    }
+    const timeoutRaw = reqVal("probe-timeout-ms");
+    let probeTimeoutMs: number | undefined;
+    if (timeoutRaw !== undefined) {
+      const n = Number(timeoutRaw);
+      if (!timeoutRaw.trim() || !Number.isInteger(n) || n < 1) {
+        emit(
+          {
+            ok: false,
+            error: "invalid-probe-timeout-ms: positive integer >= 1",
+          },
+          2,
+        );
+      }
+      probeTimeoutMs = n;
+    }
+    const res = auditProject({
+      cwd: auditCwdRaw ?? cwd,
+      probe: flags.probe === true,
+      largeFileMb,
+      probeTimeoutMs,
+      format: fmtRaw,
+    });
+    if (!res.ok) {
+      emit(res, 1);
+    }
+    if (res.format === "md") {
+      process.stdout.write(res.markdown);
+      process.exit(0);
+    }
+    emit(res.report, 0);
   }
   case "route": {
     const res = evaluateRoute({
@@ -459,7 +537,7 @@ switch (cmd) {
       {
         ok: false,
         error:
-          "usage: dn <init|route|explain|candidate|review|guard|gate|budget|handoff|report|hook>",
+          "usage: dn <init|audit|route|explain|candidate|review|guard|gate|budget|handoff|report|hook>",
         version: VERSION,
       },
       2,

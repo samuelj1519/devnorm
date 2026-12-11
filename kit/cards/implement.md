@@ -2,7 +2,7 @@
 id: implement
 rules: [test-protection, simple-route]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 1.2.0-b
+synced: 1.3.0
 ---
 # Implement & Self-Check
 

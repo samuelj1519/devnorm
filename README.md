@@ -39,7 +39,7 @@ dn init --quick "bun run verify:quick" --full "bun run verify"
 # dn init --commit "bun run format:check" --fix "bun run format:write" --quick "bun run verify:quick" --full "bun run verify" --role-review deep
 ```
 
-For offline or tag-pinned installs, clone `https://github.com/samuelj1519/devnorm-kit.git` at `--branch v1.2.0 --depth 1` and copy `skills/` into `~/.agents/skills/`.
+For offline or tag-pinned installs, clone `https://github.com/samuelj1519/devnorm-kit.git` at `--branch v1.3.0 --depth 1` and copy `skills/` into `~/.agents/skills/`.
 
 ### Explore & Maintain This Repository
 
@@ -56,8 +56,8 @@ For offline or tag-pinned installs, clone `https://github.com/samuelj1519/devnor
 | --- | --- | --- |
 | **Concise Standard & Templates** | `standard/`, `templates/` | 6 core docs + 3 templates covering the deterministic ladder, 4-tier feedback loops, vertical slicing, design interrogation, diff unslop, property/differential testing, and Evidence Review |
 | **Lean 4 SSOT + TLA+ Protocols** | `spec/`, `spec.lock.json` | 22 Lean 4 Core theorems (`-DwarningAsError=true`, zero `sorryAx`), 64/64 exhaustive routing table, 8 auto-synced rule blocks, 4 pure-concurrency TLA+ protocols (`27/27` TLC + `DisabledGuard` mutation runs passing) |
-| **`dn` Deterministic Harness** | `src/dn/`, `src/guard/` | Single-file zero-dependency CLI (`~530 KB`): `init`, `route` (with `recommended_roles`), `explain`, `candidate`, `review`, `guard tests` (comment/string-stripped 4-rule tokenizer), `gate`, `budget`, `handoff`, `report`, `hook` |
-| **Ultra-Lean Micro-Cards & Eval** | `kit/`, `evals/`, `tests/` | 1 router (`193 tokens`) + 12 lazy-loaded stage cards (`≤ 250 tokens` each) + 1 explicit skill (`devnorm-recall`); Lean↔TS & TLA↔SQLite differential tests, PBT, and 10-scenario `eval:kit` |
+| **`dn` Deterministic Harness** | `src/dn/`, `src/guard/` | Single-file zero-dependency CLI (`~530 KB`): `init`, `audit`, `route` (with `recommended_roles`), `explain`, `candidate`, `review`, `guard tests` (comment/string-stripped 4-rule tokenizer), `gate`, `budget`, `handoff`, `report`, `hook` |
+| **Ultra-Lean Micro-Cards & Eval** | `kit/`, `evals/`, `tests/` | 1 router (`193 tokens`) + 12 lazy-loaded stage cards (`≤ 250 tokens` each) + 2 explicit skills (`devnorm-recall`, `devnorm-adopt`); Lean↔TS & TLA↔SQLite differential tests, PBT, and 10-scenario `eval:kit` |
 | **In-Memory Compiler & Release** | `src/kit/` | Sub-200 ms deterministic memory build, tree-SHA cached verification, Git plumbing + CAS atomic release (`Conventional Commits` + changelog body), and `< 1 s` `verify-kit` recomputation |
 
 ## Maintenance Commands

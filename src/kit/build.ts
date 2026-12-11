@@ -19,7 +19,11 @@ import {
   type TreeEntryHash,
 } from "../shared/hash.ts";
 import { SpecIrSchema, SpecLockSchema } from "../spec/schema.ts";
-import { estimateTokens, loadAndValidateKitCards } from "./cards.ts";
+import {
+  estimateTokens,
+  loadAndValidateExplicitSkills,
+  loadAndValidateKitCards,
+} from "./cards.ts";
 import { renderThirdPartyNotices } from "./vendor.ts";
 
 export interface KitFile {
@@ -46,6 +50,7 @@ export interface KitBuildResult {
     routerTokens: number;
     cardCount: number;
     maxCardTokens: number;
+    explicitSkillCount: number;
   };
 }
 
@@ -132,8 +137,12 @@ export async function buildKit(
     rootDir,
     ir,
   );
-  if (errors.length > 0) {
-    throw new Error(`Kit card validation failed:\n- ${errors.join("\n- ")}`);
+  const explicitCheck = loadAndValidateExplicitSkills(rootDir);
+  const allCardErrors = [...errors, ...explicitCheck.errors];
+  if (allCardErrors.length > 0) {
+    throw new Error(
+      `Kit card validation failed:\n- ${allCardErrors.join("\n- ")}`,
+    );
   }
 
   const notices = renderThirdPartyNotices(rootDir);
@@ -178,16 +187,14 @@ export async function buildKit(
     "0644",
   );
 
-  // 2. Explicit-only auxiliary skill (with unlinked THIRD_PARTY_NOTICES.md per standalone unit)
-  for (const aux of ["devnorm-recall"]) {
-    const auxPath = path.join(rootDir, "kit", "explicit", aux, "SKILL.md");
-    if (!existsSync(auxPath)) {
-      throw new Error(`Missing explicit skill: ${auxPath}`);
-    }
-    const raw = readFileSync(auxPath, "utf8");
-    put(`skills/${aux}/SKILL.md`, toBytes(raw), "0644");
+  // 2. Explicit-only auxiliary skills (with unlinked THIRD_PARTY_NOTICES.md per standalone unit)
+  const explicitSkillPaths = new Set<string>();
+  for (const aux of explicitCheck.skills) {
+    const relSkill = `skills/${aux.name}/SKILL.md`;
+    explicitSkillPaths.add(relSkill);
+    put(relSkill, toBytes(aux.raw), "0644");
     put(
-      `skills/${aux}/THIRD_PARTY_NOTICES.md`,
+      `skills/${aux.name}/THIRD_PARTY_NOTICES.md`,
       toBytes(notices.content),
       "0644",
     );
@@ -309,7 +316,7 @@ export async function buildKit(
     if (
       rel === "skills/devnorm/SKILL.md" ||
       (rel.startsWith("skills/devnorm/cards/") && rel.endsWith(".md")) ||
-      rel === "skills/devnorm-recall/SKILL.md"
+      explicitSkillPaths.has(rel)
     ) {
       agentReachableFiles++;
       agentReachableTokens += estimateTokens(new TextDecoder().decode(f.bytes));
@@ -348,6 +355,7 @@ export async function buildKit(
       routerTokens,
       cardCount: cards.length,
       maxCardTokens: Math.max(...cards.map((c) => c.estimatedTokens), 0),
+      explicitSkillCount: explicitCheck.skills.length,
     },
   };
 }

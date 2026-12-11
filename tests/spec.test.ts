@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { loadAndValidateExplicitSkills } from "../src/kit/cards.ts";
 import { checkStandard } from "../src/spec/check-standard.ts";
 import { SpecIrSchema, SpecLockSchema } from "../src/spec/schema.ts";
 import {
@@ -235,6 +236,56 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
       const hint = buildTlaInstallHint("/tmp/dir $HOME 'x'/tla2tools.jar");
       expect(hint).not.toContain("$(dirname");
       expect(hint).toContain("'/tmp/dir $HOME '\\''x'\\'''");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("loadAndValidateExplicitSkills enforces disable-model-invocation, token cap, LF hygiene, and clean layout", () => {
+    const live = loadAndValidateExplicitSkills(rootDir);
+    expect(live.errors).toEqual([]);
+    expect(live.skills.map((s) => s.name)).toEqual([
+      "devnorm-adopt",
+      "devnorm-recall",
+    ]);
+
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-explicit-"));
+    try {
+      // Missing kit/explicit fails closed
+      expect(loadAndValidateExplicitSkills(tmp).errors.length).toBeGreaterThan(
+        0,
+      );
+
+      // Stray file + missing disable-model-invocation + mismatched name + forbidden link + over-cap tokens
+      mkdirSync(path.join(tmp, "kit/explicit/bad-skill"), { recursive: true });
+      writeFileSync(path.join(tmp, "kit/explicit/stray.txt"), "nope");
+      writeFileSync(
+        path.join(tmp, "kit/explicit/bad-skill/SKILL.md"),
+        [
+          "---",
+          "name: wrong-name",
+          "description: test",
+          "---",
+          "See THIRD_PARTY_NOTICES.md\r\n" + "word ".repeat(300),
+        ].join("\n"),
+      );
+      const bad = loadAndValidateExplicitSkills(tmp);
+      expect(
+        bad.errors.some((e) => e.includes("Unexpected non-directory")),
+      ).toBe(true);
+      expect(bad.errors.some((e) => e.includes("must match directory"))).toBe(
+        true,
+      );
+      expect(
+        bad.errors.some((e) => e.includes("disable-model-invocation: true")),
+      ).toBe(true);
+      expect(bad.errors.some((e) => e.includes("exceeds raw token cap"))).toBe(
+        true,
+      );
+      expect(bad.errors.some((e) => e.includes("CRLF line ending"))).toBe(true);
+      expect(
+        bad.errors.some((e) => e.includes("forbidden reachable reference")),
+      ).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
