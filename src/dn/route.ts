@@ -1,5 +1,11 @@
 import specIr from "../../spec/generated/spec.json";
 import { git } from "../shared/git.ts";
+import {
+  loadProjectConfig,
+  type RoleConfig,
+  type RoleReasoning,
+  type RoleTier,
+} from "./gates.ts";
 
 export interface RouteInput {
   task: string;
@@ -13,12 +19,26 @@ export interface RouteInput {
   diffBase?: string | undefined;
 }
 
+export interface RecommendedRole {
+  tier: RoleTier;
+  reasoning: RoleReasoning;
+  model?: string | undefined;
+  independent?: true | undefined;
+  source: "default" | "config";
+}
+
 export interface RouteVerdict {
   ok: true;
   class: "direct" | "formal";
   prior_review: boolean;
   cards: string[];
   signals: string[];
+  recommended_roles: {
+    design?: RecommendedRole | undefined;
+    implement: RecommendedRole;
+    review?: RecommendedRole | undefined;
+    research: RecommendedRole;
+  };
 }
 
 const SENSITIVE_PATH_PATTERNS: Array<{
@@ -118,11 +138,60 @@ export function evaluateRoute(input: RouteInput): RouteVerdict {
     if (ZH_DOC_KEYWORDS.test(input.task)) cards.push("writing-zh");
   }
 
+  const TIER_DEFAULT_REASONING: Record<RoleTier, RoleReasoning> = {
+    deep: "high",
+    balanced: "medium",
+    fast: "low",
+  };
+  const cfgRoles = loadProjectConfig(input.cwd)?.roles;
+  const resolveRole = (
+    role: "design" | "implement" | "review" | "research",
+    fallbackTier: RoleTier,
+    fallbackReasoning: RoleReasoning,
+    independent?: true,
+  ): RecommendedRole => {
+    const custom: RoleConfig | undefined = cfgRoles?.[role];
+    const hasCustom = Boolean(
+      custom &&
+      (custom.tier !== undefined ||
+        custom.model !== undefined ||
+        custom.reasoning !== undefined),
+    );
+    const resolvedTier = custom?.tier ?? fallbackTier;
+    const resolvedReasoning =
+      custom?.reasoning ??
+      (custom?.tier !== undefined
+        ? TIER_DEFAULT_REASONING[custom.tier]
+        : fallbackReasoning);
+    const out: RecommendedRole = {
+      tier: resolvedTier,
+      reasoning: resolvedReasoning,
+      source: hasCustom ? "config" : "default",
+    };
+    if (custom?.model) out.model = custom.model;
+    if (independent) out.independent = true;
+    return out;
+  };
+
+  const recommended_roles: RouteVerdict["recommended_roles"] =
+    match.route === "formal"
+      ? {
+          design: resolveRole("design", "deep", "high"),
+          implement: resolveRole("implement", "balanced", "medium"),
+          review: resolveRole("review", "deep", "high", true),
+          research: resolveRole("research", "fast", "low"),
+        }
+      : {
+          implement: resolveRole("implement", "balanced", "medium"),
+          research: resolveRole("research", "fast", "low"),
+        };
+
   return {
     ok: true,
     class: match.route as "direct" | "formal",
     prior_review: match.needsPriorReview,
     cards: [...new Set(cards)],
     signals,
+    recommended_roles,
   };
 }

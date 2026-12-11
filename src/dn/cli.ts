@@ -40,7 +40,7 @@ function parseFlags(args: string[]): {
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const next = args[i + 1];
-      if (next && !next.startsWith("--")) {
+      if (next !== undefined && !next.startsWith("--")) {
         flags[key] = next;
         i++;
       } else {
@@ -82,6 +82,18 @@ const [cmd, sub] = positional;
 
 switch (cmd) {
   case "init": {
+    const roleFlag = (k: string): string | undefined => {
+      const v = flags[k];
+      if (v === true) return "";
+      return typeof v === "string" ? v : undefined;
+    };
+    const roles = {
+      design: roleFlag("role-design"),
+      implement: roleFlag("role-implement"),
+      review: roleFlag("role-review"),
+      research: roleFlag("role-research"),
+    };
+    const hasRoles = Object.values(roles).some((v) => v !== undefined);
     emit(
       initProjectHarness({
         cwd,
@@ -90,6 +102,7 @@ switch (cmd) {
         quickCmd: strFlag(flags, "quick"),
         fullCmd: strFlag(flags, "full"),
         allowFile: strFlag(flags, "allow"),
+        roles: hasRoles ? roles : undefined,
         dnBin: strFlag(flags, "dn-bin"),
         installHooks: !Boolean(flags["no-hooks"]),
         force: Boolean(flags.force),

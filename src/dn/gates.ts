@@ -20,6 +20,31 @@ import {
 } from "../shared/git.ts";
 import { openStateDb } from "./state.ts";
 
+export const RoleTierSchema = z.enum(["deep", "balanced", "fast"]);
+export type RoleTier = z.infer<typeof RoleTierSchema>;
+
+export const RoleReasoningSchema = z.enum(["high", "medium", "low"]);
+export type RoleReasoning = z.infer<typeof RoleReasoningSchema>;
+
+export const RoleConfigSchema = z
+  .object({
+    tier: RoleTierSchema.optional(),
+    model: z.string().trim().min(1).optional(),
+    reasoning: RoleReasoningSchema.optional(),
+  })
+  .strict();
+export type RoleConfig = z.infer<typeof RoleConfigSchema>;
+
+export const RolesMapSchema = z
+  .object({
+    design: RoleConfigSchema.optional(),
+    implement: RoleConfigSchema.optional(),
+    review: RoleConfigSchema.optional(),
+    research: RoleConfigSchema.optional(),
+  })
+  .strict();
+export type RolesMap = z.infer<typeof RolesMapSchema>;
+
 const ProjectConfigSchema = z.object({
   commitCmd: z.array(z.string().min(1)).min(1).optional(),
   fixCmd: z.array(z.string().min(1)).min(1).optional(),
@@ -27,6 +52,7 @@ const ProjectConfigSchema = z.object({
   fullCmd: z.array(z.string().min(1)).min(1).optional(),
   allowFile: z.string().min(1).optional(),
   hooksInstalled: z.boolean().optional(),
+  roles: RolesMapSchema.optional(),
 });
 
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

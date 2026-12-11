@@ -104,8 +104,8 @@ Task ──▶ dn route --task "..." (64-row Lean 4 truth table)
 
 | Command | Deterministic Guarantee |
 | --- | --- |
-| `dn init` | Scaffolds `.devnorm/config.json` (`commitCmd`, `fixCmd`, `quickCmd`, `fullCmd`) and non-destructive Git `pre-commit` / `pre-push` hooks with bundled `bin/dn` + `bun` fallback |
-| `dn route` | Evaluates the Lean 4 64-row decision table + diff sensitive-path signals to pick `direct`/`formal` and minimal cards |
+| `dn init` | Scaffolds `.devnorm/config.json` (`commitCmd`, `fixCmd`, `quickCmd`, `fullCmd`, optional `roles`) and non-destructive Git `pre-commit` / `pre-push` hooks with bundled `bin/dn` + `bun` fallback |
+| `dn route` | Evaluates the Lean 4 64-row decision table + diff sensitive-path signals to pick `direct`/`formal`, minimal cards, and host-agnostic `recommended_roles` |
 | `dn explain [rule]` | Offline lookup of the 8 Lean 4 SSOT core rules, required guards, and proven theorem names |
 | `dn candidate pin` | Pins exact `HEAD` + staged Git tree SHA and author session into externalized SQLite WAL state |
 | `dn review <open\|handoff\|sign>` | Enforces `reviewer ≠ author`, rejects stale trees, and disqualifies reviewers whose edits enter the candidate |

@@ -7,8 +7,53 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { git } from "../shared/git.ts";
+import {
+  RoleConfigSchema,
+  RoleTierSchema,
+  type RoleConfig,
+  type RolesMap,
+} from "./gates.ts";
 
 const HOOK_MARKER = "# devnorm-managed-hook";
+
+export function parseRoleSpec(
+  raw: string,
+): { ok: true; value: RoleConfig } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "empty-role-spec" };
+  }
+  const tierOnly = RoleTierSchema.safeParse(trimmed);
+  if (tierOnly.success) {
+    return { ok: true, value: { tier: tierOnly.data } };
+  }
+  if (trimmed.includes("=")) {
+    const obj: Record<string, string> = {};
+    for (const part of trimmed.split(",")) {
+      const seg = part.trim();
+      if (!seg) return { ok: false, error: `empty-role-segment:${raw}` };
+      const eq = seg.indexOf("=");
+      if (eq <= 0 || eq === seg.length - 1) {
+        return { ok: false, error: `invalid-role-kv:${seg}` };
+      }
+      const k = seg.slice(0, eq).trim();
+      const v = seg.slice(eq + 1).trim();
+      if (Object.hasOwn(obj, k)) {
+        return { ok: false, error: `duplicate-role-key:${k}` };
+      }
+      obj[k] = v;
+    }
+    const parsed = RoleConfigSchema.safeParse(obj);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: `invalid-role-spec:${parsed.error.issues[0]?.message ?? raw}`,
+      };
+    }
+    return { ok: true, value: parsed.data };
+  }
+  return { ok: true, value: { model: trimmed } };
+}
 
 function splitCommand(raw: string | undefined): string[] | undefined {
   if (!raw || !raw.trim()) return undefined;
@@ -70,10 +115,33 @@ export function initProjectHarness(opts: {
   quickCmd?: string | undefined;
   fullCmd?: string | undefined;
   allowFile?: string | undefined;
+  roles?:
+    | {
+        design?: string | undefined;
+        implement?: string | undefined;
+        review?: string | undefined;
+        research?: string | undefined;
+      }
+    | undefined;
   dnBin?: string | undefined;
   installHooks?: boolean | undefined;
   force?: boolean | undefined;
 }) {
+  let parsedRoles: RolesMap | undefined;
+  if (opts.roles) {
+    const acc: RolesMap = {};
+    for (const key of ["design", "implement", "review", "research"] as const) {
+      const raw = opts.roles[key];
+      if (raw === undefined) continue;
+      const res = parseRoleSpec(raw);
+      if (!res.ok) {
+        return { ok: false, error: `invalid-role-${key}:${res.error}` };
+      }
+      acc[key] = res.value;
+    }
+    if (Object.keys(acc).length > 0) parsedRoles = acc;
+  }
+
   const installHooks = opts.installHooks ?? true;
   const force = opts.force ?? false;
   const fallbackDn = resolveFallbackDn(opts.dnBin);
@@ -143,6 +211,7 @@ export function initProjectHarness(opts: {
     if (quick) cfg.quickCmd = quick;
     if (full) cfg.fullCmd = full;
     if (opts.allowFile) cfg.allowFile = opts.allowFile;
+    if (parsedRoles) cfg.roles = parsedRoles;
     cfg.hooksInstalled = hooksActive;
     configAction = existsSync(configPath) ? "updated" : "created";
     writeFileSync(configPath, JSON.stringify(cfg, null, 2) + "\n", "utf8");

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,8 +19,13 @@ import {
   settleBudget,
   topupBudget,
 } from "../src/dn/budget.ts";
-import { gateCommit, gateIntegrate, gatePush } from "../src/dn/gates.ts";
-import { initProjectHarness } from "../src/dn/init.ts";
+import {
+  gateCommit,
+  gateIntegrate,
+  gatePush,
+  loadProjectConfig,
+} from "../src/dn/gates.ts";
+import { initProjectHarness, parseRoleSpec } from "../src/dn/init.ts";
 import { checkDeliveryReport } from "../src/dn/report.ts";
 import {
   handoffReview,
@@ -612,6 +618,230 @@ describe("dn Harness CLI core (route, review, atomic budget, report)", () => {
         JSON.stringify({ commitCmd: [] }),
       );
       expect(() => gateCommit({ cwd: repo })).toThrow();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("role-tier config parsing, dn init --role-*, and dn route recommended_roles", () => {
+    // 1. Unit tests for parseRoleSpec
+    expect(parseRoleSpec("deep")).toEqual({
+      ok: true,
+      value: { tier: "deep" },
+    });
+    expect(parseRoleSpec("ollama/qwen2.5:32b")).toEqual({
+      ok: true,
+      value: { model: "ollama/qwen2.5:32b" },
+    });
+    expect(
+      parseRoleSpec("tier=deep,model=claude-opus-4,reasoning=high"),
+    ).toEqual({
+      ok: true,
+      value: { tier: "deep", model: "claude-opus-4", reasoning: "high" },
+    });
+    expect(parseRoleSpec("   ").ok).toBe(false);
+    expect(parseRoleSpec("tier=invalid").ok).toBe(false);
+    expect(parseRoleSpec("unknown=foo").ok).toBe(false);
+    expect(parseRoleSpec("tier=deep,tier=fast").ok).toBe(false);
+
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-roles-"));
+    const repo = path.join(tmp, "repo");
+    try {
+      gitOrThrow(["init", "-b", "main", repo]);
+
+      // 2. Default recommended_roles without .devnorm/config.json
+      const directDefault = evaluateRoute({
+        cwd: repo,
+        task: "fix small typo",
+      });
+      expect(directDefault.class).toBe("direct");
+      expect(directDefault.recommended_roles.design).toBeUndefined();
+      expect(directDefault.recommended_roles.review).toBeUndefined();
+      expect(directDefault.recommended_roles.implement).toEqual({
+        tier: "balanced",
+        reasoning: "medium",
+        source: "default",
+      });
+      expect(directDefault.recommended_roles.research).toEqual({
+        tier: "fast",
+        reasoning: "low",
+        source: "default",
+      });
+
+      const formalDefault = evaluateRoute({
+        cwd: repo,
+        task: "change auth flow",
+        coreProduct: true,
+      });
+      expect(formalDefault.class).toBe("formal");
+      expect(formalDefault.recommended_roles.design).toEqual({
+        tier: "deep",
+        reasoning: "high",
+        source: "default",
+      });
+      expect(formalDefault.recommended_roles.review).toEqual({
+        tier: "deep",
+        reasoning: "high",
+        independent: true,
+        source: "default",
+      });
+
+      // 3. Invalid role spec fails closed in initProjectHarness before writing config
+      const badInit = initProjectHarness({
+        cwd: repo,
+        roles: { review: "tier=ultra" },
+        installHooks: false,
+      });
+      expect(badInit.ok).toBe(false);
+
+      // 4. End-to-end CLI `dn init --role-*` and `dn route`
+      const cliPath = path.resolve(import.meta.dir, "../src/dn/cli.ts");
+      const cliInit = spawnSync(
+        process.execPath,
+        [
+          "--no-install",
+          cliPath,
+          "init",
+          "--cwd",
+          repo,
+          "--no-hooks",
+          "--force",
+          "--role-design",
+          "tier=deep,model=o3,reasoning=high",
+          "--role-review",
+          "claude-opus-4",
+          "--role-research",
+          "fast",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(cliInit.status).toBe(0);
+
+      const cliRoute = spawnSync(
+        process.execPath,
+        [
+          "--no-install",
+          cliPath,
+          "route",
+          "--cwd",
+          repo,
+          "--task",
+          "update checkout permissions",
+          "--core-product",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(cliRoute.status).toBe(0);
+      const routed = JSON.parse(cliRoute.stdout.trim()) as {
+        ok: boolean;
+        recommended_roles: {
+          design: {
+            tier: string;
+            model?: string;
+            reasoning: string;
+            source: string;
+          };
+          implement: { tier: string; reasoning: string; source: string };
+          review: {
+            tier: string;
+            model?: string;
+            reasoning: string;
+            independent?: boolean;
+            source: string;
+          };
+          research: { tier: string; reasoning: string; source: string };
+        };
+      };
+      expect(routed.ok).toBe(true);
+      expect(routed.recommended_roles.design).toEqual({
+        tier: "deep",
+        model: "o3",
+        reasoning: "high",
+        source: "config",
+      });
+      expect(routed.recommended_roles.review).toEqual({
+        tier: "deep",
+        model: "claude-opus-4",
+        reasoning: "high",
+        independent: true,
+        source: "config",
+      });
+      expect(routed.recommended_roles.implement).toEqual({
+        tier: "balanced",
+        reasoning: "medium",
+        source: "default",
+      });
+      expect(routed.recommended_roles.research).toEqual({
+        tier: "fast",
+        reasoning: "low",
+        source: "config",
+      });
+
+      // 5. Schema rejects unknown role keys and empty model string fail-closed
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({ roles: { reivew: { tier: "deep" } } }),
+      );
+      expect(() => loadProjectConfig(repo)).toThrow();
+
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({ roles: { review: { model: "" } } }),
+      );
+      expect(() => loadProjectConfig(repo)).toThrow();
+
+      // 6. Whitespace-only model rejected, prototype keys rejected cleanly, tier-only derives reasoning, and CLI --role-* fails closed on missing/empty value
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({ roles: { review: { model: "   " } } }),
+      );
+      expect(() => loadProjectConfig(repo)).toThrow();
+
+      const protoSpec = parseRoleSpec("toString=foo");
+      expect(protoSpec.ok).toBe(false);
+      if (!protoSpec.ok) {
+        expect(protoSpec.error).toContain("invalid-role-spec");
+      }
+
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          roles: { research: { tier: "deep" }, design: { tier: "fast" } },
+        }),
+      );
+      const tierDerived = evaluateRoute({
+        cwd: repo,
+        task: "change auth flow",
+        coreProduct: true,
+      });
+      expect(tierDerived.recommended_roles.research).toEqual({
+        tier: "deep",
+        reasoning: "high",
+        source: "config",
+      });
+      expect(tierDerived.recommended_roles.design).toEqual({
+        tier: "fast",
+        reasoning: "low",
+        source: "config",
+      });
+
+      const emptyRepo = path.join(tmp, "empty-repo");
+      gitOrThrow(["init", "-b", "main", emptyRepo]);
+      for (const badArgs of [
+        ["init", "--cwd", emptyRepo, "--no-hooks", "--role-review"],
+        ["init", "--cwd", emptyRepo, "--role-review", "--no-hooks"],
+        ["init", "--cwd", emptyRepo, "--no-hooks", "--role-review", ""],
+      ]) {
+        const res = spawnSync(
+          process.execPath,
+          ["--no-install", cliPath, ...badArgs],
+          { encoding: "utf8" },
+        );
+        expect(res.status).toBe(1);
+        expect(
+          existsSync(path.join(emptyRepo, ".devnorm", "config.json")),
+        ).toBe(false);
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
