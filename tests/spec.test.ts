@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -10,6 +11,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkStandard } from "../src/spec/check-standard.ts";
 import { SpecIrSchema, SpecLockSchema } from "../src/spec/schema.ts";
+import {
+  buildTlaInstallHint,
+  resolveJavaBin,
+  resolveTla2ToolsJar,
+} from "../src/spec/sync.ts";
 
 const rootDir = path.resolve(import.meta.dir, "..");
 
@@ -131,6 +137,103 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
       expect(
         cardBad.errors.some((e) => e.includes("forbidden reachable reference")),
       ).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("resolveTla2ToolsJar, resolveJavaBin, and buildTlaInstallHint fail closed on edge cases", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-tla-res-"));
+    try {
+      const cacheJar = path.join(tmp, "devnorm", "tla2tools.jar");
+      // 1. Missing default cache -> missing
+      expect(resolveTla2ToolsJar({ XDG_CACHE_HOME: tmp, HOME: tmp })).toEqual({
+        status: "missing",
+        source: "cache",
+        path: cacheJar,
+        defaultPath: cacheJar,
+      });
+
+      // 2. Directory at cache jar path -> treated as missing (not EISDIR)
+      mkdirSync(cacheJar, { recursive: true });
+      expect(resolveTla2ToolsJar({ XDG_CACHE_HOME: tmp, HOME: tmp })).toEqual({
+        status: "missing",
+        source: "cache",
+        path: cacheJar,
+        defaultPath: cacheJar,
+      });
+      rmSync(cacheJar, { recursive: true, force: true });
+
+      // 3. Regular file at default cache -> found
+      mkdirSync(path.dirname(cacheJar), { recursive: true });
+      writeFileSync(cacheJar, "stub");
+      expect(resolveTla2ToolsJar({ XDG_CACHE_HOME: tmp, HOME: tmp })).toEqual({
+        status: "found",
+        source: "cache",
+        path: cacheJar,
+      });
+
+      // 4. Explicit empty or missing TLA2TOOLS -> fail-closed missing (does NOT fall back to cache)
+      expect(
+        resolveTla2ToolsJar({
+          TLA2TOOLS: "   ",
+          XDG_CACHE_HOME: tmp,
+          HOME: tmp,
+        }),
+      ).toEqual({
+        status: "missing",
+        source: "env",
+        path: "",
+        defaultPath: cacheJar,
+      });
+
+      const missingEnv = path.join(tmp, "nope.jar");
+      expect(
+        resolveTla2ToolsJar({
+          TLA2TOOLS: missingEnv,
+          XDG_CACHE_HOME: tmp,
+          HOME: tmp,
+        }),
+      ).toEqual({
+        status: "missing",
+        source: "env",
+        path: missingEnv,
+        defaultPath: cacheJar,
+      });
+
+      // 5. Explicit env pointing to regular file -> found via env
+      const customJar = path.join(tmp, "custom.jar");
+      writeFileSync(customJar, "custom");
+      expect(
+        resolveTla2ToolsJar({
+          TLA2TOOLS: customJar,
+          XDG_CACHE_HOME: tmp,
+          HOME: tmp,
+        }),
+      ).toEqual({
+        status: "found",
+        source: "env",
+        path: path.resolve(customJar),
+      });
+
+      // 6. Explicit broken or empty JAVA fails closed without falling back
+      expect(resolveJavaBin({ JAVA: "   ", HOME: tmp })).toEqual({
+        status: "missing",
+        source: "env",
+        bin: "",
+      });
+      expect(
+        resolveJavaBin({ JAVA: "/nonexistent/java-binary", HOME: tmp }),
+      ).toEqual({
+        status: "missing",
+        source: "env",
+        bin: "/nonexistent/java-binary",
+      });
+
+      // 7. Install hint POSIX single-quotes special characters without nested subshells
+      const hint = buildTlaInstallHint("/tmp/dir $HOME 'x'/tla2tools.jar");
+      expect(hint).not.toContain("$(dirname");
+      expect(hint).toContain("'/tmp/dir $HOME '\\''x'\\'''");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

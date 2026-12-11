@@ -82,5 +82,8 @@ export const SpecLockSchema = z.object({
 
 export type SpecLock = z.infer<typeof SpecLockSchema>;
 
+export const PINNED_TLA2TOOLS_VERSION = "v1.7.4";
+export const PINNED_TLA2TOOLS_URL =
+  "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar";
 export const PINNED_TLA2TOOLS_SHA256 =
   "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";

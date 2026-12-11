@@ -16,6 +16,7 @@ import {
   gatePush,
   loadProjectConfig,
 } from "./gates.ts";
+import { createHandoff } from "./handoff.ts";
 import { initProjectHarness } from "./init.ts";
 import { checkDeliveryReport } from "./report.ts";
 import {
@@ -27,7 +28,7 @@ import {
 import { evaluateRoute } from "./route.ts";
 import { openStateDb } from "./state.ts";
 
-const VERSION = "1.1.1";
+const VERSION = "1.2.0";
 
 function parseFlags(args: string[]): {
   positional: string[];
@@ -333,6 +334,55 @@ switch (cmd) {
       2,
     );
   }
+  case "handoff": {
+    const requiredOpt = (k: string): string | undefined => {
+      const v = flags[k];
+      if (v === true) {
+        emit({ ok: false, error: `missing-value:--${k}` }, 2);
+      }
+      return typeof v === "string" ? v : undefined;
+    };
+    const handoffCwd = requiredOpt("cwd") ?? cwd;
+    const handoffStateDir = requiredOpt("state-dir");
+    const fmtRaw = requiredOpt("format") ?? "json";
+    if (fmtRaw !== "json" && fmtRaw !== "md") {
+      emit({ ok: false, error: "invalid-format: use json|md" }, 2);
+    }
+    const taskId = requiredOpt("task");
+    if (taskId !== undefined && !taskId.trim()) {
+      emit({ ok: false, error: "empty-value:--task" }, 2);
+    }
+    const outPath = requiredOpt("out");
+    if (outPath !== undefined && !outPath.trim()) {
+      emit({ ok: false, error: "empty-value:--out" }, 2);
+    }
+    const res = createHandoff({
+      cwd: handoffCwd,
+      taskId,
+      note: requiredOpt("note"),
+      next: requiredOpt("next"),
+      outPath,
+      format: fmtRaw,
+      stateDir: handoffStateDir,
+    });
+    if (!res.ok) {
+      emit(res, 1);
+    }
+    if (res.format === "md" && !res.writtenTo) {
+      process.stdout.write(res.markdown);
+      process.exit(0);
+    }
+    emit(
+      res.writtenTo
+        ? {
+            ok: true,
+            format: res.format,
+            writtenTo: res.writtenTo,
+            snapshot: res.snapshot,
+          }
+        : res.snapshot,
+    );
+  }
   case "report": {
     if (sub === "check") {
       const f = strFlag(flags, "file");
@@ -409,7 +459,7 @@ switch (cmd) {
       {
         ok: false,
         error:
-          "usage: dn <init|route|explain|candidate|review|guard|gate|budget|report|hook>",
+          "usage: dn <init|route|explain|candidate|review|guard|gate|budget|handoff|report|hook>",
         version: VERSION,
       },
       2,

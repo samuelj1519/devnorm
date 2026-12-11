@@ -2,7 +2,7 @@
 id: writing-zh
 rules: [simple-route]
 sources: [standard/README.md]
-synced: 1.1.0
+synced: 1.2.0
 ---
 # 中文技术文档写作规范
 

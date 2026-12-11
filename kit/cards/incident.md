@@ -2,7 +2,7 @@
 id: incident
 rules: [production-recovery, bounded-dispatch]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 1.2.0
+synced: 1.2.0-b
 ---
 # Incident & Unknown-Outcome Recovery
 

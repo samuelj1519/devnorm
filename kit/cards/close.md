@@ -2,7 +2,7 @@
 id: close
 rules: [integration-trusted-full, git-delivery]
 sources: [standard/2-任务与协作流程.md, standard/5-Git与发布协作.md]
-synced: 1.2.0
+synced: 1.2.0-b
 ---
 # Integrate, Push & Close
 

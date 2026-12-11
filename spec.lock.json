@@ -3,7 +3,7 @@
   "toolchain": "leanprover/lean4:v4.19.0",
   "tla2toolsSha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
   "kernelTreeHash": "3060c5f0bd3a979ba4eb96233e7b89e16874a7ff8ed30392cd9bdf8cb287f60b",
-  "protocolsTreeHash": "6d2b53649506c8a21f18a79b20608e436a6953e1f9c10e69a40527adf1e3e3d4",
+  "protocolsTreeHash": "5bf422dacdc0d30a337fada339ebf6b5ba40aef466293d59dec1094a8c272f92",
   "outputs": {
     "spec/generated/decision.md": "08e2cdc6a8045c5be8fd5e400bf06e5759cab65e017c2bd1dfd0f4f3e37c8b4c",
     "spec/generated/gates.json": "4daee73c07b50d4e1928047f6e5bd979c01580cd2c71bbca19b55e7ad205f492",

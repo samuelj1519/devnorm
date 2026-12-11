@@ -35,6 +35,15 @@ PushSource ==
   /\ obsSrc' = "none" /\ srcConfirmed' = FALSE /\ srcSends' = srcSends + 1
   /\ UNCHANGED <<srcMain, srcTag, kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends, kitBeforeSrc, blocked, interrupts>>
 
+PushSourceRejected ==
+  /\ obsSrc = "base" /\ srcSends = 0 /\ ~blocked
+  /\ DisabledGuard # "noSourceLease"
+  /\ (remoteSrcMain # "base" \/ remoteSrcTag # "absent")
+  /\ obsSrc' = "none" /\ srcConfirmed' = FALSE /\ srcSends' = srcSends + 1
+  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag,
+                 kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
+                 overwrote, kitBeforeSrc, blocked, interrupts>>
+
 ObserveKit ==
   /\ ~blocked /\ obsKit = "none"
   /\ obsKit' = IF remoteKitMain = "projected" /\ remoteKitTag = "signed" THEN "match"
@@ -53,6 +62,16 @@ PushKit ==
   /\ remoteKitMain' = "projected" /\ remoteKitTag' = "signed"
   /\ obsKit' = "none" /\ kitConfirmed' = FALSE /\ kitSends' = kitSends + 1
   /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends, kitMain, kitTag, blocked, interrupts>>
+
+PushKitRejected ==
+  /\ obsKit = "base" /\ kitSends = 0 /\ ~blocked
+  /\ (srcConfirmed \/ DisabledGuard = "kitBeforeSource")
+  /\ DisabledGuard # "noKitLease"
+  /\ (remoteKitMain # "base" \/ remoteKitTag # "absent")
+  /\ obsKit' = "none" /\ kitConfirmed' = FALSE /\ kitSends' = kitSends + 1
+  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
+                 kitMain, kitTag, remoteKitMain, remoteKitTag,
+                 overwrote, kitBeforeSrc, blocked, interrupts>>
 
 OtherWriterSource ==
   /\ remoteSrcMain = "base" /\ remoteSrcTag = "absent" /\ ~blocked
@@ -90,12 +109,12 @@ BlockOnConflict ==
 Done ==
   /\ ((srcConfirmed /\ kitConfirmed) \/ blocked) /\ UNCHANGED vars
 
-Next == ObserveSource \/ PushSource \/ ObserveKit \/ PushKit
+Next == ObserveSource \/ PushSource \/ PushSourceRejected \/ ObserveKit \/ PushKit \/ PushKitRejected
         \/ OtherWriterSource \/ OtherWriterKit \/ Interrupt \/ BlockOnConflict \/ Done
 
 Spec == Init /\ [][Next]_vars
-        /\ WF_vars(ObserveSource) /\ WF_vars(PushSource)
-        /\ WF_vars(ObserveKit) /\ WF_vars(PushKit) /\ WF_vars(BlockOnConflict)
+        /\ WF_vars(ObserveSource) /\ WF_vars(PushSource) /\ WF_vars(PushSourceRejected)
+        /\ WF_vars(ObserveKit) /\ WF_vars(PushKit) /\ WF_vars(PushKitRejected) /\ WF_vars(BlockOnConflict)
 
 PreserveForeign == ~overwrote
 ExactReceipt ==

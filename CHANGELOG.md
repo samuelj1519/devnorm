@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 (2026-12-11)
+
+补齐跨宿主角色档位路由、确定性会话交接快照、轻量化方案拷问/垂直切片/收口去水，并首次实测跑通全部 4 个 TLA+ 并发协议与守卫变异检查（全量向下兼容 `1.1.x`）：
+
+### `dn` Harness（`src/dn/`）
+- **按角色分配模型与推理档位**：`.devnorm/config.json` 与 `dn init` 新增可选 `roles`（`--role-design`/`--role-implement`/`--role-review`/`--role-research`，支持 `tier`、`model`、`reasoning` 且 fail-closed 严格校验）；`dn route` 输出主机无关的 `recommended_roles`，仅覆盖 `tier` 时自动联动默认 `reasoning`。
+- **只读会话交接快照 `dn handoff`**：新增 `dn handoff [--format json|md] [--out <path>] [--task <id>] [--note <text>] [--next <step>]`，离线只读汇总 Git 状态（支持 UTF-8 中文路径）、配置、候选、复核、预算与未决操作 ID，对损坏配置/空库优雅降级并拦截 `.git/` 与 `stateDir` 误写，与 `devnorm-recall` 形成读写闭环。
+
+### 标准、模板与微卡片（`standard/`、`templates/`、`kit/`）
+- **方案拷问、减法优先、垂直切片与收口去水**：零新增微卡片，将“减法优先”“前提/多方案拷问”“垂直切片拆单”与“提交/复核前 diff 去水（Unslop）”精炼融入现有标准、模板与 `prior-review`/`design`/`review`/`close` 四张微卡片（全包微卡片 `2,466 tokens`，10/10 Eval 场景通过）。
+
+### 形式化协议与发布工程（`spec/`、`src/kit/`、`.github/workflows/`）
+- **TLA+ TLC 实测跑通与按需 CI**：修复 `ReleaseRefs.tla` 在远端并发写入且中断耗尽时缺少 CAS 拒推回读迁移（`PushSourceRejected`/`PushKitRejected`）导致的死锁，本地 4 个协议 + 23 次 `DisabledGuard` 守卫变异共 27 次 TLC 全部通过；`src/spec/sync.ts` 支持 `TLA2TOOLS` → `~/.cache/devnorm/tla2tools.jar` 与 `JAVA`/`PATH`/`mise` 韧性探测，新增按路径触发的 `.github/workflows/protocols.yml`。
+- **规范 `devnorm-kit` 发布提交**：`src/kit/release.ts` 自动按 Conventional Commits（`chore(release): release devnorm-kit v<version>`）+ `CHANGELOG.md` 变更正文 + 标准 Git trailers 生成交付包提交。
+
 ## 1.1.1 (2026-12-11)
 
 精简交付包技能清单并修正微卡片新鲜度元数据，全量向下兼容 `1.1.0`：

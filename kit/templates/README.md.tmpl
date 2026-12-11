@@ -112,6 +112,7 @@ Task ──▶ dn route --task "..." (64-row Lean 4 truth table)
 | `dn guard tests` | Lexical comment/string-stripped 4-rule test protection (`delete-or-rename`, `assertion-decrease`, `new-skip`, `source-and-assertion`) |
 | `dn gate <commit\|integrate\|push>` | Runs read-only `commitCmd`/`quickCmd` or `fullCmd` on isolated materialized staged/merged Git trees (surfacing `fixHint` on failure without mutating staged files); fails closed on push-URL sentinel or tampering |
 | `dn budget <init\|topup\|grant\|reserve\|settle\|check>` | Atomic SQLite `BEGIN IMMEDIATE` dispatch ledger isomorphic to `Dispatch.tla` (deduped causes, funding ≠ authority) |
+| `dn handoff` | Read-only deterministic session handoff snapshot (JSON or Markdown) capturing Git state, pinned candidate, reviews, budgets, and open/unknown op IDs |
 | `dn report check` | Validates final delivery JSON and blocks silent passes when hooks or checks are `uncovered` / `not_run` |
 | `dn hook <pre-bash\|post-bash\|stop>` | Ready-to-wire host lifecycle hooks (`hooks/claude-settings.json`, `hooks/cursor-hooks.json`) |
 

@@ -1,0 +1,48 @@
+name: TLA+ Protocols
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "spec/protocols/**"
+      - "spec/generated/spec.json"
+      - "src/spec/**"
+      - "scripts/spec/**"
+      - ".github/workflows/protocols.yml"
+  pull_request:
+    paths:
+      - "spec/protocols/**"
+      - "spec/generated/spec.json"
+      - "src/spec/**"
+      - "scripts/spec/**"
+      - ".github/workflows/protocols.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protocols:
+    runs-on: ubuntu-latest
+    env:
+      TLA2TOOLS_SHA256: "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+      TLA2TOOLS_URL: "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Restore cached pinned tla2tools.jar
+        id: cache-tlc
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/devnorm/tla2tools.jar
+          key: tla2tools-${{ env.TLA2TOOLS_SHA256 }}
+      - name: Download pinned tla2tools.jar on cache miss
+        if: steps.cache-tlc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/devnorm"
+          curl -fsSL -o "$HOME/.cache/devnorm/tla2tools.jar" "$TLA2TOOLS_URL"
+      - name: Run TLC model checking and guard mutation checks
+        run: TLA2TOOLS="$HOME/.cache/devnorm/tla2tools.jar" bun --no-install scripts/spec/cli.ts protocols

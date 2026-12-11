@@ -22,7 +22,7 @@ dn init --quick "bun run verify:quick" --full "bun run verify"
 # dn init --commit "bun run format:check" --fix "bun run format:write" --quick "bun run verify:quick" --full "bun run verify"
 ```
 
-如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.1.1 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
+如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.2.0 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
 
 ### 阅读与维护本仓库
 
@@ -39,7 +39,7 @@ dn init --quick "bun run verify:quick" --full "bun run verify"
 | --- | --- | --- |
 | **精炼开发标准与模板** | `standard/`、`templates/` | 6 份章节文档 + 3 份模板，覆盖确定性阶梯、死代码清理、AST codemod、性质/差分测试与 Evidence Review |
 | **Lean 4 SSOT + TLA+ 协议** | `spec/`、`spec.lock.json` | 22 条 Lean 4 Core 定理（`-DwarningAsError=true`、零 `sorryAx`）、64/64 路由穷举、8 条条款自动同步、4 个并发 TLA+ 协议 |
-| **`dn` 确定性 Harness** | `src/dn/`、`src/guard/` | 单文件零依赖 CLI（约 507 KB）：`init`、`route`、`explain`、`candidate`、`review`、`guard tests`、`gate`、`budget`、`report`、`hook` |
+| **`dn` 确定性 Harness** | `src/dn/`、`src/guard/` | 单文件零依赖 CLI（约 507 KB）：`init`、`route`、`explain`、`candidate`、`review`、`guard tests`、`gate`、`budget`、`handoff`、`report`、`hook` |
 | **极简微卡片与 Eval 套件** | `kit/`、`evals/`、`tests/` | 1 个主路由（193 tokens）+ 12 张阶段微卡片（每张 ≤ 250 tokens）+ 1 个显式技能；内置 Lean↔TS、TLA↔SQLite 差分测试、PBT 与 10 场景 `eval:kit` |
 | **内存编译器与可重算发布** | `src/kit/` | 亚秒级内存构建、按 Git tree 缓存的全量验证、Git plumbing + CAS 原子发布与 `< 1 s` `verify-kit` 重算校验 |
 
@@ -49,7 +49,7 @@ dn init --quick "bun run verify:quick" --full "bun run verify"
 | --- | --- | --- |
 | 纯文档与锁一致性检查（仅需 Bun） | `bun run check:standard` | < 50 ms，校验 `spec.lock.json`、生成条款块、微卡片预算与全部链接锚点 |
 | 编译 Lean 4 定理并重新导出 SSOT | `bun run spec:build` | 需已安装的固定版 `lake`，零 `sorryAx` 审计，增量 1–4 s |
-| 运行 4 个并发 TLA+ 协议与变异检查 | `bun run spec:protocols` | 需 `JAVA` 与固定 SHA 的 `tla2tools.jar`，仅协议变更时运行 |
+| 运行 4 个并发 TLA+ 协议与变异检查 | `bun run spec:protocols` | 需已安装的 `java`（如 `mise use -g java@temurin-25`）与固定 SHA 的 `tla2tools.jar`（`TLA2TOOLS` 或 `~/.cache/devnorm/tla2tools.jar`），仅协议变更时按需运行 |
 | 运行微卡片路由与预算 Eval 套件 | `bun run eval:kit` | < 20 ms，校验 10 个高危场景、12/12 卡片与 8/8 规则覆盖及 Token 上限 |
 | 亚秒级内存构建交付包预览 | `bun run build --dirty --out /tmp/kit` | < 200 ms，输出含零依赖 `bin/dn` 与约 2.5k tokens 微卡片的完整包 |
 | 按受影响范围快检 / 全量验证 | `bun run verify:quick` / `bun run verify` | 含标准、测试守卫、构建断言、类型、格式、差分/性质测试与 Eval |

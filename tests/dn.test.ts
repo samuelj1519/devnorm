@@ -25,6 +25,7 @@ import {
   gatePush,
   loadProjectConfig,
 } from "../src/dn/gates.ts";
+import { createHandoff } from "../src/dn/handoff.ts";
 import { initProjectHarness, parseRoleSpec } from "../src/dn/init.ts";
 import { checkDeliveryReport } from "../src/dn/report.ts";
 import {
@@ -842,6 +843,203 @@ describe("dn Harness CLI core (route, review, atomic budget, report)", () => {
           existsSync(path.join(emptyRepo, ".devnorm", "config.json")),
         ).toBe(false);
       }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("dn handoff exports read-only machine facts (JSON & Markdown) without mutating state", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-handoff-"));
+    const repo = path.join(tmp, "repo");
+    const stateDir = path.join(tmp, "state");
+    const cliPath = path.resolve(import.meta.dir, "../src/dn/cli.ts");
+    try {
+      gitOrThrow(["init", "-b", "main", repo]);
+      gitOrThrow(["config", "user.email", "a@test.local"], { cwd: repo });
+      gitOrThrow(["config", "user.name", "Author"], { cwd: repo });
+      writeFileSync(path.join(repo, "app.ts"), "export const v = 1;\n");
+      gitOrThrow(["add", "."], { cwd: repo });
+      gitOrThrow(["commit", "-m", "init"], { cwd: repo });
+
+      // 1. Before any harness state exists, handoff stays 100% read-only (does not create stateDir)
+      const clean = createHandoff({ cwd: repo, stateDir });
+      expect(clean.ok).toBe(true);
+      if (!clean.ok) throw new Error("clean handoff failed");
+      expect(clean.snapshot.repo.isGit).toBe(true);
+      expect(clean.snapshot.repo.branch).toBe("main");
+      expect(clean.snapshot.repo.dirty).toBe(false);
+      expect(clean.snapshot.stateStore.present).toBe(false);
+      expect(existsSync(stateDir)).toBe(false);
+
+      // 2. Populate candidate, review, budget, open op, dirty UTF-8 Chinese file, and config
+      initProjectHarness({
+        cwd: repo,
+        quickCmd: "true",
+        fullCmd: "true",
+        roles: { review: "deep" },
+        installHooks: false,
+      });
+      writeFileSync(path.join(repo, "app.ts"), "export const v = 2;\n");
+      writeFileSync(path.join(repo, "标准说明.md"), "# 中文\n");
+      const pin = pinCandidate({
+        cwd: repo,
+        authorSession: "author-1",
+        stateDir,
+      });
+      expect(pin.ok).toBe(true);
+      if (!pin.ok || !pin.candidateId) throw new Error("pin failed");
+      const candidateId = pin.candidateId;
+      const rev = openReview({
+        cwd: repo,
+        candidateId,
+        reviewerSession: "reviewer-1",
+        stateDir,
+      });
+      expect(rev.ok).toBe(true);
+      initBudget({
+        cwd: repo,
+        taskId: "t-slice-1",
+        cap: 5,
+        authorized: true,
+        stateDir,
+      });
+      reserveBudget({
+        cwd: repo,
+        taskId: "t-slice-1",
+        cause: "push-release",
+        opId: "op-999",
+        cost: 2,
+        stateDir,
+      });
+
+      const rich = createHandoff({
+        cwd: repo,
+        taskId: "t-slice-1",
+        note: "Vertical slice 1 ready for review",
+        next: "Run independent review on pinned candidate",
+        stateDir,
+      });
+      expect(rich.ok).toBe(true);
+      if (!rich.ok) throw new Error("rich handoff failed");
+      expect(rich.snapshot.repo.dirty).toBe(true);
+      expect(
+        rich.snapshot.repo.changedFiles.some((f) => f.includes("标准说明.md")),
+      ).toBe(true);
+      expect(rich.snapshot.config.present).toBe(true);
+      expect(rich.snapshot.config.error).toBeNull();
+      expect(rich.snapshot.stateStore.present).toBe(true);
+      expect(rich.snapshot.stateStore.error).toBeNull();
+      expect(rich.snapshot.stateStore.latestCandidate?.id).toBe(candidateId);
+      expect(rich.snapshot.stateStore.reviews.length).toBe(1);
+      expect(rich.snapshot.stateStore.budgets[0]?.remaining).toBe(3);
+      expect(rich.snapshot.stateStore.openOps).toEqual([
+        {
+          taskId: "t-slice-1",
+          cause: "push-release",
+          opId: "op-999",
+          status: "reserved",
+        },
+      ]);
+      expect(rich.markdown).toContain("op-999");
+      expect(rich.markdown).toContain("标准说明.md");
+      expect(rich.markdown).toContain("Vertical slice 1 ready for review");
+
+      // 3. End-to-end CLI: markdown stdout, --out file write, and fail-closed invalid flags
+      const mdCli = spawnSync(
+        process.execPath,
+        [
+          "--no-install",
+          cliPath,
+          "handoff",
+          "--cwd",
+          repo,
+          "--state-dir",
+          stateDir,
+          "--format",
+          "md",
+          "--next",
+          "Sign review",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(mdCli.status).toBe(0);
+      expect(mdCli.stdout).toContain("# DevNorm Session Handoff");
+      expect(mdCli.stdout).toContain("Sign review");
+
+      const outFile = path.join(tmp, "handoff.md");
+      const outCli = spawnSync(
+        process.execPath,
+        [
+          "--no-install",
+          cliPath,
+          "handoff",
+          "--cwd",
+          repo,
+          "--state-dir",
+          stateDir,
+          "--format",
+          "md",
+          "--out",
+          outFile,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(outCli.status).toBe(0);
+      expect(existsSync(outFile)).toBe(true);
+      expect(readFileSync(outFile, "utf8")).toContain(candidateId);
+
+      for (const badArgs of [
+        ["handoff", "--cwd", repo, "--format", "xml"],
+        ["handoff", "--cwd", repo, "--out"],
+        ["handoff", "--cwd", repo, "--out", ""],
+        ["handoff", "--cwd", repo, "--state-dir"],
+        ["handoff", "--cwd", "--format", "md"],
+        ["handoff", "--cwd", repo, "--task", ""],
+      ]) {
+        const bad = spawnSync(
+          process.execPath,
+          ["--no-install", cliPath, ...badArgs],
+          { encoding: "utf8" },
+        );
+        expect(bad.status).toBe(2);
+      }
+
+      // 4. Out-path safety: reject .git/, stateDir, directory target, and whitespace path
+      expect(
+        createHandoff({ cwd: repo, stateDir, outPath: ".git/HEAD" }).ok,
+      ).toBe(false);
+      expect(
+        createHandoff({
+          cwd: repo,
+          stateDir,
+          outPath: path.join(stateDir, "state.sqlite"),
+        }).ok,
+      ).toBe(false);
+      expect(createHandoff({ cwd: repo, stateDir, outPath: "." }).ok).toBe(
+        false,
+      );
+      expect(createHandoff({ cwd: repo, stateDir, outPath: "   " }).ok).toBe(
+        false,
+      );
+
+      // 5. Graceful degradation on malformed config, empty/corrupt SQLite, and non-git dir
+      const nonGit = path.join(tmp, "non-git");
+      mkdirSync(path.join(nonGit, ".devnorm"), { recursive: true });
+      writeFileSync(path.join(nonGit, ".devnorm/config.json"), "{broken json");
+      const badState = path.join(tmp, "bad-state");
+      mkdirSync(badState, { recursive: true });
+      writeFileSync(path.join(badState, "state.sqlite"), "");
+      const degraded = createHandoff({ cwd: nonGit, stateDir: badState });
+      expect(degraded.ok).toBe(true);
+      if (!degraded.ok) throw new Error("degraded handoff failed");
+      expect(degraded.snapshot.repo.isGit).toBe(false);
+      expect(degraded.snapshot.config.error).toContain(
+        "invalid-project-config:",
+      );
+      expect(degraded.snapshot.stateStore.error).toContain(
+        "missing-state-tables:",
+      );
+      expect(degraded.markdown).toContain("HEAD `none`");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

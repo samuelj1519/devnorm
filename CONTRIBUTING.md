@@ -7,7 +7,7 @@
 | 改动类型 | 命令 |
 | --- | --- |
 | 纯文档改动 | `bun run check:standard` 与 `git diff --check` |
-| 修改 Lean 规格或 TLA+ 协议 | `bun run spec:build`（协议有变时补跑 `bun run spec:protocols`） |
+| 修改 Lean 规格或 TLA+ 协议 | `bun run spec:build`（协议有变时本地按需补跑 `bun run spec:protocols`，复用 `TLA2TOOLS` 或 `~/.cache/devnorm/tla2tools.jar`） |
 | 日常程序改动 | `bun run verify:quick` 与 `git diff --check` |
 | 合入与发布前 | `bun run verify`（按 Git tree SHA 缓存复用 CI 证明） |
 
