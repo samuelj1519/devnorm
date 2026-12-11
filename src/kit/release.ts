@@ -245,6 +245,96 @@ function pushAtomicWithReadback(opts: {
   return after;
 }
 
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Extracts the markdown body under `## <version>` (also matching `## v<version>` or `## [<version>]`)
+ * from `CHANGELOG.md`, stopping at the next `## ` heading. Returns `null` if not found or empty.
+ */
+export function extractChangelogSection(
+  changelog: string,
+  version: string,
+): string | null {
+  const cleanVer = version.startsWith("v") ? version.slice(1) : version;
+  if (!cleanVer) return null;
+  const escaped = escapeRegExp(cleanVer);
+  const headingRe = new RegExp(
+    `^##\\s+(?:\\[v?${escaped}\\](?:\\s|\\(|-|$)|v?${escaped}(?:\\s|\\(|$))`,
+  );
+  const lines = changelog.replace(/\r\n/g, "\n").split("\n");
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (headingRe.test(lines[i]!)) {
+      start = i + 1;
+      break;
+    }
+  }
+  if (start === -1) return null;
+
+  const collected: string[] = [];
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^##\s+/.test(line)) break;
+    collected.push(line);
+  }
+  const body = collected.join("\n").trim();
+  return body.length > 0 ? body : null;
+}
+
+/**
+ * Formats a Conventional Commits message for `devnorm-kit` with a human-readable summary body
+ * and standard Git provenance trailers separated by blank lines.
+ */
+export function formatKitCommitMessage(opts: {
+  version: string;
+  summaryBody?: string | null | undefined;
+  sourceCommit: string;
+  sourceTree: string;
+  buildHash: string;
+  verifyKey: string;
+}): string {
+  const cleanVer = opts.version.startsWith("v")
+    ? opts.version.slice(1)
+    : opts.version;
+  const body =
+    opts.summaryBody?.replace(/\r\n/g, "\n").trim() ||
+    `Compiled projection of DevNorm v${cleanVer}.`;
+  return [
+    `chore(release): release devnorm-kit v${cleanVer}`,
+    "",
+    body,
+    "",
+    `Source-Commit: ${opts.sourceCommit}`,
+    `Source-Tree: ${opts.sourceTree}`,
+    `Build-Hash: ${opts.buildHash}`,
+    `Verify-Key: ${opts.verifyKey}`,
+  ].join("\n");
+}
+
+function resolveReleaseSummaryBody(
+  sourceDir: string,
+  version: string,
+  sourceCommit: string,
+): string | null {
+  const changelogPath = path.join(sourceDir, "CHANGELOG.md");
+  if (existsSync(changelogPath)) {
+    const extracted = extractChangelogSection(
+      readFileSync(changelogPath, "utf8"),
+      version,
+    );
+    if (extracted) return extracted;
+  }
+  const subj = git(["log", "-1", "--format=%s", sourceCommit], {
+    cwd: sourceDir,
+  });
+  if (subj.code === 0 && subj.stdout.trim().length > 0) {
+    return subj.stdout.trim();
+  }
+  return null;
+}
+
 function ensureTag(
   repoDir: string,
   tag: string,
@@ -388,14 +478,19 @@ export async function releaseVersion(opts: {
     }
 
     if (!kitCommit) {
-      const msg = [
-        `DevNorm Kit ${version}`,
-        "",
-        `Source-Commit: ${sourceCommit}`,
-        `Source-Tree: ${sourceTree}`,
-        `Build-Hash: ${built.buildHash}`,
-        `Verify-Key: ${att.key}`,
-      ].join("\n");
+      const summaryBody = resolveReleaseSummaryBody(
+        opts.sourceDir,
+        version,
+        sourceCommit,
+      );
+      const msg = formatKitCommitMessage({
+        version,
+        summaryBody,
+        sourceCommit,
+        sourceTree,
+        buildHash: built.buildHash,
+        verifyKey: att.key,
+      });
       const commitArgs = expectedOldKitMain
         ? ["commit-tree", kitTree, "-p", expectedOldKitMain, "-m", msg]
         : ["commit-tree", kitTree, "-m", msg];

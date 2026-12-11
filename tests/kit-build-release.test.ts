@@ -4,7 +4,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildKit } from "../src/kit/build.ts";
-import { releaseVersion, verifyKitProjection } from "../src/kit/release.ts";
+import {
+  extractChangelogSection,
+  formatKitCommitMessage,
+  releaseVersion,
+  verifyKitProjection,
+} from "../src/kit/release.ts";
 import { computeToolchainLockHash } from "../src/kit/verify.ts";
 import { getHeadTree, gitOrThrow } from "../src/shared/git.ts";
 import { sha256Bytes } from "../src/shared/hash.ts";
@@ -244,6 +249,22 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(resumed.sourceReadback?.outcome).toBe("confirmed");
       expect(resumed.kitReadback?.outcome).toBe("confirmed");
 
+      // 3b. Kit commit message follows Conventional Commits + human-readable body + Git trailers
+      const kitMsg = gitOrThrow(
+        ["log", "-1", "--format=%B", "refs/heads/main"],
+        {
+          cwd: kitRepo,
+        },
+      ).trim();
+      expect(kitMsg.split("\n")[0]).toBe(
+        "chore(release): release devnorm-kit v5.0.0",
+      );
+      expect(kitMsg).toContain("chore: initial source");
+      expect(kitMsg).toContain("Source-Commit: ");
+      expect(kitMsg).toContain("Source-Tree: ");
+      expect(kitMsg).toContain("Build-Hash: ");
+      expect(kitMsg).toContain("Verify-Key: ");
+
       // 4. Advance source worktree AFTER tagging v5.0.0 -> verify-kit v5.0.0 MUST still match exact tag!
       writeFileSync(
         path.join(srcRepo, "kit/cards/debug.md"),
@@ -301,6 +322,228 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(srcConflict.ok).toBe(false);
       expect(srcConflict.stage).toBe("source");
       expect(srcConflict.kitReadback).toBeNull();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("extractChangelogSection and formatKitCommitMessage follow Conventional Commits + Git trailers", () => {
+    const sample = [
+      "# Changelog",
+      "",
+      "## 1.2.0 (2026-12-12)",
+      "",
+      "Summary line.",
+      "- Change A",
+      "",
+      "## [1.1.1] - 2026-12-11",
+      "",
+      "- Patch B",
+      "",
+    ].join("\n");
+
+    expect(extractChangelogSection(sample, "1.2.0")).toBe(
+      "Summary line.\n- Change A",
+    );
+    expect(extractChangelogSection(sample, "v1.1.1")).toBe("- Patch B");
+    expect(extractChangelogSection(sample, "1.1.0")).toBeNull();
+
+    const msg = formatKitCommitMessage({
+      version: "1.2.0",
+      summaryBody: "Summary line.\n- Change A",
+      sourceCommit: "a".repeat(40),
+      sourceTree: "b".repeat(40),
+      buildHash: "c".repeat(64),
+      verifyKey: "d".repeat(64),
+    });
+    expect(msg).toBe(
+      [
+        "chore(release): release devnorm-kit v1.2.0",
+        "",
+        "Summary line.",
+        "- Change A",
+        "",
+        `Source-Commit: ${"a".repeat(40)}`,
+        `Source-Tree: ${"b".repeat(40)}`,
+        `Build-Hash: ${"c".repeat(64)}`,
+        `Verify-Key: ${"d".repeat(64)}`,
+      ].join("\n"),
+    );
+
+    const fallbackMsg = formatKitCommitMessage({
+      version: "1.2.0",
+      summaryBody: "   ",
+      sourceCommit: "a".repeat(40),
+      sourceTree: "b".repeat(40),
+      buildHash: "c".repeat(64),
+      verifyKey: "d".repeat(64),
+    });
+    expect(fallbackMsg).toContain("Compiled projection of DevNorm v1.2.0.");
+
+    // Prerelease non-collision, partial prefix non-collision, empty version, CRLF, and empty sections
+    const edgeSample = [
+      "# Changelog",
+      "",
+      "## 1.2.0-rc.10 (2026-12-13)",
+      "",
+      "- RC 10",
+      "",
+      "## [1.2.0-rc.1] - 2026-12-12",
+      "",
+      "- RC 1 bracket",
+      "",
+      "## 1.2.0-rc.1 (2026-12-12)",
+      "",
+      "- RC 1 bare",
+      "",
+      "## 1.2.0 (2026-12-14)",
+      "",
+      "- Stable release",
+      "",
+      "## 1.10.0 (2026-12-10)",
+      "",
+      "- Minor 10",
+      "",
+      "## 1.1.1 (2026-12-09)",
+      "",
+      "## 1.0.0 (2026-12-08)",
+      "",
+      "- Initial",
+    ].join("\r\n");
+
+    expect(extractChangelogSection(edgeSample, "1.2.0")).toBe(
+      "- Stable release",
+    );
+    expect(extractChangelogSection(edgeSample, "1.2.0-rc.1")).toBe(
+      "- RC 1 bracket",
+    );
+    expect(extractChangelogSection(edgeSample, "1.2.0-rc.10")).toBe("- RC 10");
+    expect(extractChangelogSection(edgeSample, "1.1")).toBeNull();
+    expect(extractChangelogSection(edgeSample, "1.1.1")).toBeNull();
+    expect(extractChangelogSection(edgeSample, "")).toBeNull();
+    expect(extractChangelogSection(edgeSample, "v")).toBeNull();
+
+    const crlfMsg = formatKitCommitMessage({
+      version: "1.2.0",
+      summaryBody: "Line 1\r\nLine 2\r\n",
+      sourceCommit: "a".repeat(40),
+      sourceTree: "b".repeat(40),
+      buildHash: "c".repeat(64),
+      verifyKey: "d".repeat(64),
+    });
+    expect(crlfMsg).not.toContain("\r\n");
+    expect(crlfMsg).toContain("Line 1\nLine 2");
+  });
+
+  test("releaseVersion embeds matching CHANGELOG.md section and valid Git trailers end-to-end", async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-rel-cl-"));
+    const srcRepo = path.join(tmp, "source");
+    const kitRepo = path.join(tmp, "kit");
+    try {
+      gitOrThrow(["init", "-b", "main", srcRepo]);
+      gitOrThrow(["config", "user.email", "rel@test.local"], { cwd: srcRepo });
+      gitOrThrow(["config", "user.name", "Releaser"], { cwd: srcRepo });
+      const { cpSync, symlinkSync } = await import("node:fs");
+      for (const rel of [
+        "package.json",
+        ".bun-version",
+        "bun.lock",
+        "spec.lock.json",
+        "spec/generated",
+        "kit",
+        "vendor",
+        "delivery/licenses",
+        "standard",
+        "LICENSE",
+        "SECURITY.md",
+        "CONTRIBUTING.md",
+        "src",
+      ]) {
+        cpSync(path.join(rootDir, rel), path.join(srcRepo, rel), {
+          recursive: true,
+        });
+      }
+      writeFileSync(
+        path.join(srcRepo, "CHANGELOG.md"),
+        [
+          "# Changelog",
+          "",
+          "## 5.1.0-rc.1 (2026-12-11)",
+          "",
+          "- Prerelease only",
+          "",
+          "## 5.1.0 (2026-12-12)",
+          "",
+          "Highlights for v5.1.0:",
+          "- Real changelog summary line",
+          "",
+        ].join("\n"),
+      );
+      symlinkSync(
+        path.join(rootDir, "node_modules"),
+        path.join(srcRepo, "node_modules"),
+      );
+      writeFileSync(
+        path.join(srcRepo, ".gitignore"),
+        "/node_modules/\n/.cache/\n",
+      );
+      gitOrThrow(["add", "."], { cwd: srcRepo });
+      gitOrThrow(["commit", "-m", "chore: prepare v5.1.0"], { cwd: srcRepo });
+
+      gitOrThrow(["init", "-b", "main", kitRepo]);
+      gitOrThrow(["config", "user.email", "rel@test.local"], { cwd: kitRepo });
+      gitOrThrow(["config", "user.name", "Releaser"], { cwd: kitRepo });
+
+      const tree = getHeadTree(srcRepo);
+      const tcHash = computeToolchainLockHash(srcRepo);
+      const key = sha256Bytes(`${tree}:${tcHash}:full`);
+      mkdirSync(path.join(srcRepo, ".cache/verify"), { recursive: true });
+      writeFileSync(
+        path.join(srcRepo, ".cache/verify", `${key}.json`),
+        JSON.stringify({
+          schemaVersion: 2,
+          key,
+          tree,
+          toolchainLockHash: tcHash,
+          buildHash: "test",
+          ok: true,
+          cached: false,
+          elapsedMs: 10,
+          steps: [],
+          createdAt: new Date().toISOString(),
+        }),
+      );
+
+      const res = await releaseVersion({
+        sourceDir: srcRepo,
+        kitDir: kitRepo,
+        version: "5.1.0",
+        localOnly: true,
+        allowLocalVerify: true,
+      });
+      expect(res.ok).toBe(true);
+
+      const kitMsg = gitOrThrow(
+        ["log", "-1", "--format=%B", "refs/heads/main"],
+        {
+          cwd: kitRepo,
+        },
+      );
+      expect(kitMsg.split("\n")[0]).toBe(
+        "chore(release): release devnorm-kit v5.1.0",
+      );
+      expect(kitMsg).toContain("- Real changelog summary line");
+      expect(kitMsg).not.toContain("- Prerelease only");
+
+      const trailers = spawnSync("git", ["interpret-trailers", "--parse"], {
+        input: kitMsg,
+        encoding: "utf8",
+      });
+      expect(trailers.status).toBe(0);
+      expect(trailers.stdout).toContain("Source-Commit: ");
+      expect(trailers.stdout).toContain("Source-Tree: ");
+      expect(trailers.stdout).toContain("Build-Hash: ");
+      expect(trailers.stdout).toContain("Verify-Key: ");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
