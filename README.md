@@ -22,7 +22,7 @@ dn init --quick "bun run verify:quick" --full "bun run verify"
 # dn init --commit "bun run format:check" --fix "bun run format:write" --quick "bun run verify:quick" --full "bun run verify"
 ```
 
-如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.1.0 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
+如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.1.1 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
 
 ### 阅读与维护本仓库
 
@@ -40,7 +40,7 @@ dn init --quick "bun run verify:quick" --full "bun run verify"
 | **精炼开发标准与模板** | `standard/`、`templates/` | 6 份章节文档 + 3 份模板，覆盖确定性阶梯、死代码清理、AST codemod、性质/差分测试与 Evidence Review |
 | **Lean 4 SSOT + TLA+ 协议** | `spec/`、`spec.lock.json` | 22 条 Lean 4 Core 定理（`-DwarningAsError=true`、零 `sorryAx`）、64/64 路由穷举、8 条条款自动同步、4 个并发 TLA+ 协议 |
 | **`dn` 确定性 Harness** | `src/dn/`、`src/guard/` | 单文件零依赖 CLI（约 507 KB）：`init`、`route`、`explain`、`candidate`、`review`、`guard tests`、`gate`、`budget`、`report`、`hook` |
-| **极简微卡片与 Eval 套件** | `kit/`、`evals/`、`tests/` | 1 个主路由（193 tokens）+ 12 张阶段微卡片（每张 ≤ 250 tokens）+ 2 个显式技能；内置 Lean↔TS、TLA↔SQLite 差分测试、PBT 与 10 场景 `eval:kit` |
+| **极简微卡片与 Eval 套件** | `kit/`、`evals/`、`tests/` | 1 个主路由（193 tokens）+ 12 张阶段微卡片（每张 ≤ 250 tokens）+ 1 个显式技能；内置 Lean↔TS、TLA↔SQLite 差分测试、PBT 与 10 场景 `eval:kit` |
 | **内存编译器与可重算发布** | `src/kit/` | 亚秒级内存构建、按 Git tree 缓存的全量验证、Git plumbing + CAS 原子发布与 `< 1 s` `verify-kit` 重算校验 |
 
 ## 核心维护命令

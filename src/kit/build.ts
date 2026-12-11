@@ -178,8 +178,8 @@ export async function buildKit(
     "0644",
   );
 
-  // 2. Two explicit-only auxiliary skills (with unlinked THIRD_PARTY_NOTICES.md per standalone unit)
-  for (const aux of ["devnorm-recall", "devnorm-sources"]) {
+  // 2. Explicit-only auxiliary skill (with unlinked THIRD_PARTY_NOTICES.md per standalone unit)
+  for (const aux of ["devnorm-recall"]) {
     const auxPath = path.join(rootDir, "kit", "explicit", aux, "SKILL.md");
     if (!existsSync(auxPath)) {
       throw new Error(`Missing explicit skill: ${auxPath}`);
@@ -309,8 +309,7 @@ export async function buildKit(
     if (
       rel === "skills/devnorm/SKILL.md" ||
       (rel.startsWith("skills/devnorm/cards/") && rel.endsWith(".md")) ||
-      rel === "skills/devnorm-recall/SKILL.md" ||
-      rel === "skills/devnorm-sources/SKILL.md"
+      rel === "skills/devnorm-recall/SKILL.md"
     ) {
       agentReachableFiles++;
       agentReachableTokens += estimateTokens(new TextDecoder().decode(f.bytes));

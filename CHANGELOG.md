@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 (2026-12-11)
+
+精简交付包技能清单并修正微卡片新鲜度元数据，全量向下兼容 `1.1.0`：
+
+- **移除维护者专用技能 `devnorm-sources`**：不再随 `devnorm-kit` 分发仅限源码仓维护者使用的 `devnorm-sources` 技能（现包含 `devnorm` 与 `devnorm-recall` 两个技能，全包约 `2,517 tokens`）；原有的 3 步上游参考维护流程收纳至 `CONTRIBUTING.md`，完整保留 `vendor/UPSTREAM.json`、`delivery/licenses/`、`bun run vendor:status` 与各独立技能单元的 `THIRD_PARTY_NOTICES.md`。
+- **修复 `writing-zh` 新鲜度元数据**：移除 `kit/cards/writing-zh.md` frontmatter 中对 `CONTRIBUTING.md` 的反向引用，避免维护 `CONTRIBUTING.md` 时误触发 `cards:freshness` 门禁。
+
 ## 1.1.0 (2026-12-11)
 
 吸收现代项目模板与 Model + Harness 日常工程底座实践，全量向下兼容 `1.0.0`：

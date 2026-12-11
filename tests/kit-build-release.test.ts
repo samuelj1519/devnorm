@@ -48,7 +48,6 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       "THIRD_PARTY_NOTICES.md",
       "skills/devnorm/THIRD_PARTY_NOTICES.md",
       "skills/devnorm-recall/THIRD_PARTY_NOTICES.md",
-      "skills/devnorm-sources/THIRD_PARTY_NOTICES.md",
     ]) {
       const f = b1.files.get(noticePath);
       expect(f).toBeDefined();
@@ -57,6 +56,10 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(text).toContain("ehmo/platform-design-skills");
       expect(text).toContain("Permission is hereby granted, free of charge");
     }
+    expect(b1.files.get("skills/devnorm-sources/SKILL.md")).toBeUndefined();
+    expect(
+      b1.files.get("skills/devnorm-sources/THIRD_PARTY_NOTICES.md"),
+    ).toBeUndefined();
 
     // Standard open-source repository files projected into Kit root (0 prompt tokens)
     const rootLicense = b1.files.get("LICENSE");

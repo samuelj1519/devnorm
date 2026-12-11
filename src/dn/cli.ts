@@ -27,7 +27,7 @@ import {
 import { evaluateRoute } from "./route.ts";
 import { openStateDb } from "./state.ts";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 
 function parseFlags(args: string[]): {
   positional: string[];
