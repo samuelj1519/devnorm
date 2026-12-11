@@ -1,4 +1,18 @@
 {
   "schemaVersion": 1,
-  "entries": []
+  "entries": [
+    {
+      "file": "tests/kit-build-release.test.ts",
+      "rule": "source-and-assertion",
+      "status": "approved",
+      "approver": "user-decision-maker",
+      "approvedAt": "2026-12-11T17:49:36+08:00",
+      "reason": "Update explicitSkillCount assertion from 2 to 3 after adding user-requested explicit skill kit/explicit/devnorm-health/SKILL.md (non-weakening exact-equality spec update verified by independent reviewer 7836ed49-35b0-4313-83a1-dfc41ae58579).",
+      "diffSha256": "9f791e08319b353806ea0567b6f3a2d61c6a5b49db5829237a8f23d86b429cee",
+      "reviewRef": {
+        "path": "verification/reviews/devnorm-health-spec-assertion.md",
+        "sha256": "d9f3d9c1dd879319d4451f003d1507c3bb75b926cb3a4e8a4b80481a89c2fa03"
+      }
+    }
+  ]
 }

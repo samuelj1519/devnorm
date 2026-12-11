@@ -29,6 +29,15 @@ import {
   loadProjectConfig,
 } from "../src/dn/gates.ts";
 import { createHandoff } from "../src/dn/handoff.ts";
+import {
+  closeHealthCycle,
+  getHealthStatus,
+  openHealthCycle,
+  recordHealthFinding,
+  registerHealthPrevention,
+  resolveHealthFindings,
+  runHealthChecks,
+} from "../src/dn/health.ts";
 import { initProjectHarness, parseRoleSpec } from "../src/dn/init.ts";
 import { checkDeliveryReport } from "../src/dn/report.ts";
 import {
@@ -1298,6 +1307,369 @@ describe("dn Harness CLI core (route, review, atomic budget, report)", () => {
         { encoding: "utf8" },
       );
       expect(badDirCli.status).toBe(1);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("dn health: read-only run/status, HealthInv atomic ledger, legacy DB safety, and fail-closed CLI", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-health-"));
+    try {
+      const cliPath = path.resolve(import.meta.dir, "../src/dn/cli.ts");
+      const repo = path.join(tmp, "repo");
+      const stateDir = path.join(tmp, "state");
+      mkdirSync(path.join(repo, ".devnorm"), { recursive: true });
+      gitOrThrow(["init", "-b", "main", repo]);
+
+      // 1. `run` without healthCmds stays strictly read-only (does not create DB) and reports not_run + uncovered
+      const noCfgRun = runHealthChecks({ cwd: repo });
+      expect(noCfgRun.ok).toBe(true);
+      if (!noCfgRun.ok) throw new Error("noCfgRun failed");
+      expect(noCfgRun.report.status).toBe("not_run");
+      expect(noCfgRun.report.uncovered).toContain(
+        "healthCmds-not-configured-in-.devnorm/config.json",
+      );
+      expect(existsSync(path.join(stateDir, "state.sqlite"))).toBe(false);
+
+      // 2. `status` on absent DB returns empty stateStorePresent=false, and missing explicit --cycle fails closed
+      const emptyStatus = getHealthStatus({ cwd: repo, stateDir });
+      expect(emptyStatus.ok).toBe(true);
+      if (!emptyStatus.ok) throw new Error("emptyStatus failed");
+      expect(emptyStatus.report.stateStorePresent).toBe(false);
+      expect(emptyStatus.report.cycles).toEqual([]);
+      expect(getHealthStatus({ cwd: repo, stateDir, cycleId: "m1" }).ok).toBe(
+        false,
+      );
+
+      // 3. `status` on legacy state.sqlite (without health_* tables) degrades cleanly without throwing
+      const legacyStateDir = path.join(tmp, "legacy-state");
+      mkdirSync(legacyStateDir, { recursive: true });
+      const { Database } = require("bun:sqlite") as typeof import("bun:sqlite");
+      const legacyDb = new Database(path.join(legacyStateDir, "state.sqlite"), {
+        create: true,
+      });
+      legacyDb.exec(
+        "CREATE TABLE budgets (task_id TEXT PRIMARY KEY, cap INT, spent INT, authorized INT, updated_at TEXT);",
+      );
+      legacyDb.close();
+      const legacyStatus = getHealthStatus({
+        cwd: repo,
+        stateDir: legacyStateDir,
+      });
+      expect(legacyStatus.ok).toBe(true);
+      if (!legacyStatus.ok) throw new Error("legacyStatus failed");
+      expect(legacyStatus.report.stateStorePresent).toBe(true);
+      expect(legacyStatus.report.cycles).toEqual([]);
+      expect(
+        getHealthStatus({
+          cwd: repo,
+          stateDir: legacyStateDir,
+          cycleId: "m1",
+        }).ok,
+      ).toBe(false);
+
+      // 4. `run` rejects duplicate healthCmds names, symlink-escaping config, and marks ENOENT as not_run
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          healthCmds: [
+            { name: "dup", cmd: ["true"] },
+            { name: "dup", cmd: ["true"] },
+          ],
+        }),
+      );
+      const dupRes = runHealthChecks({ cwd: repo });
+      expect(dupRes.ok).toBe(false);
+
+      const secret = path.join(tmp, "secret.json");
+      writeFileSync(secret, '{"secret":"LEAK_CHECK"}');
+      const escRepo = path.join(tmp, "esc");
+      mkdirSync(path.join(escRepo, ".devnorm"), { recursive: true });
+      symlinkSync(secret, path.join(escRepo, ".devnorm/config.json"));
+      const escRun = runHealthChecks({ cwd: escRepo });
+      expect(escRun.ok).toBe(false);
+      if (!escRun.ok) {
+        expect(escRun.error).toBe(
+          "invalid-project-config:unsafe-or-oversized-file",
+        );
+        expect(escRun.error).not.toContain("LEAK_CHECK");
+      }
+
+      writeFileSync(
+        path.join(repo, ".devnorm/config.json"),
+        JSON.stringify({
+          healthCmds: [
+            { name: "pass-check", cmd: ["true"] },
+            { name: "missing-tool", cmd: ["__nonexistent_devnorm_tool__"] },
+            { name: "fail-check", cmd: ["false"] },
+            { name: "slow-check", cmd: ["sleep", "5"] },
+          ],
+        }),
+      );
+      const runRes = runHealthChecks({ cwd: repo, timeoutMs: 60 });
+      expect(runRes.ok).toBe(true);
+      if (!runRes.ok) throw new Error("runRes failed");
+      expect(runRes.report.status).toBe("failed");
+      expect(runRes.report.passedCount).toBe(1);
+      expect(runRes.report.notRunCount).toBe(1);
+      expect(runRes.report.failedCount).toBe(2);
+      expect(runRes.report.results[1]?.notRun).toBe(true);
+      expect(runRes.report.results[3]?.timedOut).toBe(true);
+      expect(
+        runRes.report.uncovered.some((u) =>
+          u.startsWith("not-run:missing-tool"),
+        ),
+      ).toBe(true);
+
+      // 5. Full HealthInv ledger lifecycle across 2 cycles
+      const c1 = openHealthCycle({
+        cwd: repo,
+        cycleId: "m1",
+        owner: "alice",
+        stateDir,
+      });
+      expect(c1.ok).toBe(true);
+      // Idempotent re-open
+      const c1Again = openHealthCycle({ cwd: repo, cycleId: "m1", stateDir });
+      expect(c1Again.ok).toBe(true);
+      expect((c1Again as { reused?: boolean }).reused).toBe(true);
+
+      // Resolve --all-blockers on 0 open blockers succeeds cleanly (Health.lean parity)
+      const zeroResolve = resolveHealthFindings({
+        cwd: repo,
+        cycleId: "m1",
+        allBlockers: true,
+        evidence: "confirmed clean",
+        stateDir,
+      });
+      expect(zeroResolve.ok).toBe(true);
+      expect((zeroResolve as { resolvedCount?: number }).resolvedCount).toBe(0);
+
+      // 1st occurrence of `dead-api` (non-blocker) allows closing cycle 1
+      const f1 = recordHealthFinding({
+        cwd: repo,
+        cycleId: "m1",
+        issueClass: " dead-api ",
+        summary: "Legacy endpoint still exported",
+        stateDir,
+      });
+      expect(f1.ok).toBe(true);
+      expect((f1 as { classOccurrences?: number }).classOccurrences).toBe(1);
+      expect((f1 as { requiresPrevention?: boolean }).requiresPrevention).toBe(
+        false,
+      );
+
+      const close1 = closeHealthCycle({ cwd: repo, cycleId: "m1", stateDir });
+      expect(close1.ok).toBe(true);
+      // Closed cycle rejects new findings, re-open, and re-close
+      expect(
+        recordHealthFinding({
+          cwd: repo,
+          cycleId: "m1",
+          issueClass: "dead-api",
+          summary: "late",
+          stateDir,
+        }).ok,
+      ).toBe(false);
+      expect(openHealthCycle({ cwd: repo, cycleId: "m1", stateDir }).ok).toBe(
+        false,
+      );
+
+      // Cycle 2: 2nd occurrence of `dead-api` (as blocker!) triggers BOTH openBlockers AND missingPreventionClasses
+      expect(openHealthCycle({ cwd: repo, cycleId: "m2", stateDir }).ok).toBe(
+        true,
+      );
+      const f2 = recordHealthFinding({
+        cwd: repo,
+        cycleId: "m2",
+        issueClass: "dead-api",
+        summary: "Another deprecated helper copied by agent",
+        isBlocker: true,
+        stateDir,
+      });
+      expect(f2.ok).toBe(true);
+      expect((f2 as { classOccurrences?: number }).classOccurrences).toBe(2);
+      expect((f2 as { requiresPrevention?: boolean }).requiresPrevention).toBe(
+        true,
+      );
+      const f2Id = (f2 as { findingId: string }).findingId;
+
+      const blockedClose = closeHealthCycle({
+        cwd: repo,
+        cycleId: "m2",
+        stateDir,
+      }) as {
+        ok: boolean;
+        openBlockers?: number;
+        missingPreventionClasses?: string[];
+        reasons?: string[];
+      };
+      expect(blockedClose.ok).toBe(false);
+      expect(blockedClose.openBlockers).toBe(1);
+      expect(blockedClose.missingPreventionClasses).toEqual(["dead-api"]);
+      expect(blockedClose.reasons?.length).toBe(2);
+
+      // Resolve blocker by findingId; second resolve is idempotent and does NOT overwrite original evidence
+      const r1 = resolveHealthFindings({
+        cwd: repo,
+        cycleId: "m2",
+        findingId: f2Id,
+        evidence: "removed in commit abc123 & re-verified",
+        stateDir,
+      });
+      expect(r1.ok).toBe(true);
+      expect((r1 as { resolvedCount?: number }).resolvedCount).toBe(1);
+      const r2 = resolveHealthFindings({
+        cwd: repo,
+        cycleId: "m2",
+        findingId: f2Id,
+        evidence: "attempted overwrite",
+        stateDir,
+      });
+      expect(r2.ok).toBe(true);
+      expect((r2 as { alreadyResolved?: boolean }).alreadyResolved).toBe(true);
+      expect((r2 as { resolvedCount?: number }).resolvedCount).toBe(0);
+
+      // Still blocked from closing until prevention is registered for 2nd occurrence
+      const stillBlocked = closeHealthCycle({
+        cwd: repo,
+        cycleId: "m2",
+        stateDir,
+      }) as {
+        ok: boolean;
+        error?: string;
+        missingPreventionClasses?: string[];
+      };
+      expect(stillBlocked.ok).toBe(false);
+      expect(stillBlocked.error).toBe("second-occurrence-requires-prevention");
+      expect(stillBlocked.missingPreventionClasses).toEqual(["dead-api"]);
+
+      // non-automatable without manualStep fails closed
+      expect(
+        registerHealthPrevention({
+          cwd: repo,
+          issueClass: "dead-api",
+          kind: "non-automatable",
+          ref: "requires semantic review",
+          stateDir,
+        }).ok,
+      ).toBe(false);
+
+      // Register auto-ticket prevention -> close now succeeds!
+      const prev = registerHealthPrevention({
+        cwd: repo,
+        issueClass: "dead-api",
+        kind: "auto-ticket",
+        ref: "ISSUE-42: add knip unused-export check with negative probe",
+        cycleId: "m2",
+        stateDir,
+      });
+      expect(prev.ok).toBe(true);
+
+      const close2 = closeHealthCycle({ cwd: repo, cycleId: "m2", stateDir });
+      expect(close2.ok).toBe(true);
+
+      // Read-only status preserves original resolve_evidence (not overwritten)
+      const st2 = getHealthStatus({ cwd: repo, cycleId: "m2", stateDir });
+      expect(st2.ok).toBe(true);
+      if (!st2.ok) throw new Error("st2 failed");
+      expect(st2.report.cycles[0]?.findings[0]?.resolveEvidence).toBe(
+        "removed in commit abc123 & re-verified",
+      );
+
+      // 6. CLI markdown output & strict fail-closed flag validation across subcommands
+      const statusMd = spawnSync(
+        process.execPath,
+        [
+          "--no-install",
+          cliPath,
+          "health",
+          "status",
+          "--cwd",
+          repo,
+          "--state-dir",
+          stateDir,
+          "--format",
+          "md",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(statusMd.status).toBe(0);
+      expect(statusMd.stdout).toContain("# DevNorm Health Ledger Status");
+      expect(statusMd.stdout).toContain("dead-api");
+
+      for (const badArgs of [
+        ["health"],
+        ["health", "run", "extra"],
+        ["health", "run", "--cwd", repo, "--state-dir", stateDir],
+        ["health", "run", "--cwd"],
+        ["health", "run", "--cwd", "   "],
+        ["health", "run", "--cwd", repo, "--timeout-ms", "0.5"],
+        ["health", "run", "--cwd", repo, "--format", "xml"],
+        ["health", "open", "--cwd", repo],
+        ["health", "open", "--cwd", repo, "--cycle", "  "],
+        ["health", "open", "--cwd", repo, "--cycle", "m3", "--state-dir"],
+        [
+          "health",
+          "finding",
+          "--cwd",
+          repo,
+          "--cycle",
+          "m2",
+          "--class",
+          "x",
+          "--summary",
+          "y",
+          "--blocker",
+          "yes",
+        ],
+        [
+          "health",
+          "prevent",
+          "--cwd",
+          repo,
+          "--class",
+          "x",
+          "--kind",
+          "non-automatable",
+          "--ref",
+          "why",
+        ],
+        [
+          "health",
+          "resolve",
+          "--cwd",
+          repo,
+          "--cycle",
+          "m2",
+          "--finding",
+          "f1",
+          "--all-blockers",
+          "--evidence",
+          "ok",
+        ],
+        [
+          "health",
+          "resolve",
+          "--cwd",
+          repo,
+          "--cycle",
+          "m2",
+          "--all-blockers",
+          "true",
+          "--evidence",
+          "ok",
+        ],
+        ["health", "close", "--cwd", repo],
+        ["health", "status", "--cwd", repo, "--unknown-flag"],
+      ]) {
+        const bad = spawnSync(
+          process.execPath,
+          ["--no-install", cliPath, ...badArgs],
+          { encoding: "utf8" },
+        );
+        expect(bad.status).toBe(2);
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

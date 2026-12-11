@@ -1,6 +1,6 @@
 # DevNorm 协作
 
-本项目采用仓库内开发标准 1.3，遵循 **Lean 4 SSOT + `dn` Harness + 独立非作者复核** 的极简高保障架构。先读 [CONTRIBUTING.md](CONTRIBUTING.md) 和当前任务；需要定位细则时从 [standard/README.md](standard/README.md) 进入。
+本项目采用仓库内开发标准 1.4，遵循 **Lean 4 SSOT + `dn` Harness + 独立非作者复核** 的极简高保障架构。先读 [CONTRIBUTING.md](CONTRIBUTING.md) 和当前任务；需要定位细则时从 [standard/README.md](standard/README.md) 进入。
 
 - 程序使用 `.bun-version` 指定的 Bun、TypeScript 与已有 Git；依赖以 `bun.lock` 固定，运行时不自动安装。Lean 4（`spec/lean-toolchain`）和 `tla2tools.jar` 同样不自动安装。
 - 8 条核心规范条款的唯一事实源为 `spec/DevNormSpec/Rules.lean`；`spec/generated/*`、`spec.lock.json` 及 `standard/**/*.md` 中的 `<!-- devnorm:rule:* -->` 块均为生成物，不手改。修改 `spec/` 后运行 `bun run spec:build` 重新证明并同步。

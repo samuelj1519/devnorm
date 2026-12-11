@@ -246,6 +246,7 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
     expect(live.errors).toEqual([]);
     expect(live.skills.map((s) => s.name)).toEqual([
       "devnorm-adopt",
+      "devnorm-health",
       "devnorm-recall",
     ]);
 

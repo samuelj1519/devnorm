@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0 (2026-12-11)
+
+新增周期性架构体检调度与 `HealthInv` 原子账本命令 `dn health`，以及显式按需能力包 `devnorm-health`（补齐入场 `devnorm-adopt`、交接 `devnorm-recall`、演进 `devnorm-health` 三阶段显式能力包闭环；全量向下兼容 `1.3.x`，日常路由与 12 张阶段微卡片 Token 零增长）：
+
+### `dn` Harness（`src/dn/`）
+- **可选体检配置 `healthCmds`**：`.devnorm/config.json` 新增向下兼容的 `healthCmds`（1–10 项具名只读体检命令，`cmd[0]` 禁空白且 `name` 去重）。
+- **周期体检调度与 `HealthInv` 原子账本 `dn health`**：新增 `dn health <run|open|finding|prevent|resolve|close|status>`：
+  - `run`（严格只读不落库）在仓库根路径约束下有界执行 `healthCmds`，未配置或工具缺失（`ENOENT`/`EACCES`）如实记 `not_run` / `uncovered`；
+  - `open` / `finding` / `prevent` / `resolve` / `close` 基于外部 `--state-dir` SQLite WAL（`BEGIN IMMEDIATE`）与 Lean 4 `Health.lean` 精确同构，跨周期累计同类问题第 2 次发现且未登记防复发措施或存在未核销阻断项时硬阻断结案；
+  - `status` 严格只读并兼容无 `health_*` 表的旧 `state.sqlite`。
+
+### 显式能力包、标准与差分测试（`kit/explicit/`、`standard/`、`tests/`）
+- **显式技能 `devnorm-health`**：新增 `kit/explicit/devnorm-health/SKILL.md`（`disable-model-invocation: true`，`<= 250` raw tokens），随 `buildKit` 自动投影至 `skills/devnorm-health/` 与独立 `THIRD_PARTY_NOTICES.md`（全包 35 文件、`explicitSkillCount: 3`、`agentReachableTokens: 3142`）。
+- **Lean 4 `Health.lean` ↔ SQLite 差分测试**：新增 60 条随机单周期轨迹与多周期跨类隔离测试，验证 `HealthInv` 100% 一致；同步 `standard/3-质量与标准演进.md`（§3.1–3.2）与中英文 README / Kit README 模板。
+
 ## 1.3.0 (2026-12-11)
 
 新增存量项目只读接入诊断命令 `dn audit` 与显式按需接入能力包 `devnorm-adopt`，补齐显式技能确定性校验与老项目渐进接入指引（全量向下兼容 `1.2.x`，日常路由与 12 张阶段微卡片 Token 零增长）：

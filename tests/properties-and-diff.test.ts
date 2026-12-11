@@ -12,6 +12,14 @@ import {
   settleBudget,
   topupBudget,
 } from "../src/dn/budget.ts";
+import {
+  closeHealthCycle,
+  getHealthStatus,
+  openHealthCycle,
+  recordHealthFinding,
+  registerHealthPrevention,
+  resolveHealthFindings,
+} from "../src/dn/health.ts";
 import { evaluateRoute } from "../src/dn/route.ts";
 import {
   evaluateTestGuard,
@@ -453,6 +461,225 @@ describe("Property-Based Testing: test-guard lexical stripper & scanner", () => 
       const m = scanTestMetrics(rsSrc, "src/lib_test.rs");
       expect(m.assertions).toBe(expAssertions);
       expect(m.skips).toBe(expSkips);
+    }
+  });
+});
+
+/**
+ * Reference model of `spec/DevNormSpec/Health.lean` (`HealthState`, `healthStep true`, `HealthInv`).
+ */
+interface LeanHealthState {
+  findings: number;
+  hasPreventionRecord: boolean;
+  blockersOpen: boolean;
+  closed: boolean;
+}
+
+type LeanHealthAct =
+  "recordFinding" | "registerPrevention" | "resolveBlockers" | "closeCycle";
+
+function leanHealthStep(
+  s: LeanHealthState,
+  a: LeanHealthAct,
+): LeanHealthState | null {
+  if (s.closed) return null;
+  switch (a) {
+    case "recordFinding":
+      return { ...s, findings: s.findings + 1, blockersOpen: true };
+    case "registerPrevention":
+      return { ...s, hasPreventionRecord: true };
+    case "resolveBlockers":
+      return { ...s, blockersOpen: false };
+    case "closeCycle": {
+      const canClose =
+        !s.blockersOpen && (s.findings < 2 || s.hasPreventionRecord);
+      return canClose ? { ...s, closed: true } : null;
+    }
+  }
+}
+
+function checkLeanHealthInv(s: LeanHealthState): boolean {
+  if (!s.closed) return true;
+  return !s.blockersOpen && (s.findings < 2 || s.hasPreventionRecord);
+}
+
+describe("Differential Testing: Lean 4 Health.lean ↔ SQLite dn health", () => {
+  test("60 randomized single-cycle traces maintain 100% parity with Health.lean and HealthInv", () => {
+    const rng = makeRng(20261211);
+    const acts: LeanHealthAct[] = [
+      "recordFinding",
+      "registerPrevention",
+      "resolveBlockers",
+      "closeCycle",
+    ];
+
+    for (let trace = 0; trace < 60; trace++) {
+      const tmp = mkdtempSync(path.join(tmpdir(), `devnorm-hdiff-${trace}-`));
+      try {
+        const cycleId = `c-${trace}`;
+        expect(openHealthCycle({ cwd: tmp, cycleId, stateDir: tmp }).ok).toBe(
+          true,
+        );
+        let model: LeanHealthState = {
+          findings: 0,
+          hasPreventionRecord: false,
+          blockersOpen: false,
+          closed: false,
+        };
+
+        for (let step = 0; step < 12; step++) {
+          const act = pick(rng, acts);
+          const nextModel = leanHealthStep(model, act);
+          let actualOk = false;
+
+          if (act === "recordFinding") {
+            actualOk = recordHealthFinding({
+              cwd: tmp,
+              cycleId,
+              issueClass: "shared-class",
+              summary: `finding ${step}`,
+              isBlocker: true,
+              stateDir: tmp,
+            }).ok;
+          } else if (act === "registerPrevention") {
+            actualOk = registerHealthPrevention({
+              cwd: tmp,
+              issueClass: "shared-class",
+              kind: "auto-ticket",
+              ref: `TICKET-${trace}-${step}`,
+              cycleId,
+              stateDir: tmp,
+            }).ok;
+          } else if (act === "resolveBlockers") {
+            actualOk = resolveHealthFindings({
+              cwd: tmp,
+              cycleId,
+              allBlockers: true,
+              evidence: `verified-${step}`,
+              stateDir: tmp,
+            }).ok;
+          } else {
+            actualOk = closeHealthCycle({
+              cwd: tmp,
+              cycleId,
+              stateDir: tmp,
+            }).ok;
+          }
+
+          expect(actualOk).toBe(nextModel !== null);
+          if (nextModel !== null) {
+            model = nextModel;
+          }
+          expect(checkLeanHealthInv(model)).toBe(true);
+
+          const st = getHealthStatus({ cwd: tmp, cycleId, stateDir: tmp });
+          expect(st.ok).toBe(true);
+          if (st.ok) {
+            const c = st.report.cycles[0]!;
+            expect(c.status === "closed").toBe(model.closed);
+            expect(c.openBlockers > 0).toBe(model.blockersOpen);
+            expect(c.findingsCount).toBe(model.findings);
+            if (c.status === "closed") {
+              expect(c.openBlockers).toBe(0);
+              expect(c.missingPreventionClasses).toEqual([]);
+            }
+          }
+        }
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("multi-cycle & multi-class traces block only recurring unprevented classes without false-blocking unrelated classes", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-hmulti-"));
+    try {
+      expect(
+        openHealthCycle({ cwd: tmp, cycleId: "m1", stateDir: tmp }).ok,
+      ).toBe(true);
+      expect(
+        recordHealthFinding({
+          cwd: tmp,
+          cycleId: "m1",
+          issueClass: "class-a",
+          summary: "first A",
+          stateDir: tmp,
+        }).ok,
+      ).toBe(true);
+      expect(
+        closeHealthCycle({ cwd: tmp, cycleId: "m1", stateDir: tmp }).ok,
+      ).toBe(true);
+
+      // Cycle 2 sees only unrelated class-b (1st time) -> closes freely
+      expect(
+        openHealthCycle({ cwd: tmp, cycleId: "m2", stateDir: tmp }).ok,
+      ).toBe(true);
+      expect(
+        recordHealthFinding({
+          cwd: tmp,
+          cycleId: "m2",
+          issueClass: "class-b",
+          summary: "first B",
+          stateDir: tmp,
+        }).ok,
+      ).toBe(true);
+      expect(
+        closeHealthCycle({ cwd: tmp, cycleId: "m2", stateDir: tmp }).ok,
+      ).toBe(true);
+
+      // Cycle 3 sees class-a a 2nd time (cross-cycle!) -> blocked until class-a has prevention
+      expect(
+        openHealthCycle({ cwd: tmp, cycleId: "m3", stateDir: tmp }).ok,
+      ).toBe(true);
+      expect(
+        recordHealthFinding({
+          cwd: tmp,
+          cycleId: "m3",
+          issueClass: "class-a",
+          summary: "second A",
+          stateDir: tmp,
+        }).ok,
+      ).toBe(true);
+      const blocked = closeHealthCycle({
+        cwd: tmp,
+        cycleId: "m3",
+        stateDir: tmp,
+      }) as { ok: boolean; missingPreventionClasses?: string[] };
+      expect(blocked.ok).toBe(false);
+      expect(blocked.missingPreventionClasses).toEqual(["class-a"]);
+
+      // Registering prevention for class-b does NOT unblock class-a
+      expect(
+        registerHealthPrevention({
+          cwd: tmp,
+          issueClass: "class-b",
+          kind: "non-automatable",
+          ref: "manual only",
+          manualStep: "check quarterly",
+          cycleId: "m3",
+          stateDir: tmp,
+        }).ok,
+      ).toBe(true);
+      expect(
+        closeHealthCycle({ cwd: tmp, cycleId: "m3", stateDir: tmp }).ok,
+      ).toBe(false);
+
+      // Registering prevention for class-a unblocks cycle 3
+      expect(
+        registerHealthPrevention({
+          cwd: tmp,
+          issueClass: "class-a",
+          kind: "auto-ticket",
+          ref: "AUTO-101",
+          cycleId: "m3",
+          stateDir: tmp,
+        }).ok,
+      ).toBe(true);
+      expect(
+        closeHealthCycle({ cwd: tmp, cycleId: "m3", stateDir: tmp }).ok,
+      ).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

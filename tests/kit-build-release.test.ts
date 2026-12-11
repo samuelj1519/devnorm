@@ -558,7 +558,7 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
     });
     const dec = new TextDecoder();
 
-    expect(built.stats.explicitSkillCount).toBe(2);
+    expect(built.stats.explicitSkillCount).toBe(3);
     const adoptSkill = built.files.get("skills/devnorm-adopt/SKILL.md");
     expect(adoptSkill).toBeDefined();
     const adoptText = dec.decode(adoptSkill!.bytes);
@@ -593,6 +593,55 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(parsed.ok).toBe(true);
       expect(parsed.repo.isGit).toBe(true);
       expect(parsed.ci.hasTestGuard).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("buildKit projects explicit devnorm-health skill with notices and standalone bin/dn health run", async () => {
+    const built = await buildKit(rootDir, {
+      version: "5.3.0",
+      dirty: false,
+      sourceCommit: "e".repeat(40),
+      sourceTree: "f".repeat(40),
+    });
+    const dec = new TextDecoder();
+
+    expect(built.stats.explicitSkillCount).toBe(3);
+    const healthSkill = built.files.get("skills/devnorm-health/SKILL.md");
+    expect(healthSkill).toBeDefined();
+    const healthText = dec.decode(healthSkill!.bytes);
+    expect(healthText).toContain("name: devnorm-health");
+    expect(healthText).toContain("disable-model-invocation: true");
+    expect(healthText).toContain("dn health");
+
+    const healthNotice = built.files.get(
+      "skills/devnorm-health/THIRD_PARTY_NOTICES.md",
+    );
+    expect(healthNotice).toBeDefined();
+    expect(dec.decode(healthNotice!.bytes)).toContain("Apache License");
+
+    const kitReadme = dec.decode(built.files.get("README.md")!.bytes);
+    expect(kitReadme).toContain("devnorm-health");
+    expect(kitReadme).toContain("dn health");
+
+    const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-health-bin-"));
+    try {
+      await buildKit(rootDir, { version: "5.3.0", dirty: true, outDir: tmp });
+      const dnBin = path.join(tmp, "skills/devnorm/bin/dn");
+      const r = spawnSync(dnBin, ["health", "run", "--cwd", rootDir], {
+        cwd: tmp,
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      const parsed = JSON.parse(r.stdout.trim()) as {
+        ok: boolean;
+        status: string;
+        uncovered: string[];
+      };
+      expect(parsed.ok).toBe(true);
+      expect(parsed.status).toBe("not_run");
+      expect(parsed.uncovered.length).toBeGreaterThan(0);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

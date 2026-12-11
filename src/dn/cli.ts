@@ -18,6 +18,15 @@ import {
   loadProjectConfig,
 } from "./gates.ts";
 import { createHandoff } from "./handoff.ts";
+import {
+  closeHealthCycle,
+  getHealthStatus,
+  openHealthCycle,
+  recordHealthFinding,
+  registerHealthPrevention,
+  resolveHealthFindings,
+  runHealthChecks,
+} from "./health.ts";
 import { initProjectHarness } from "./init.ts";
 import { checkDeliveryReport } from "./report.ts";
 import {
@@ -29,7 +38,7 @@ import {
 import { evaluateRoute } from "./route.ts";
 import { openStateDb } from "./state.ts";
 
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 
 function parseFlags(args: string[]): {
   positional: string[];
@@ -461,6 +470,269 @@ switch (cmd) {
         : res.snapshot,
     );
   }
+  case "health": {
+    if (!sub || positional.length !== 2) {
+      emit(
+        {
+          ok: false,
+          error:
+            "usage: dn health <run|open|finding|prevent|resolve|close|status>",
+        },
+        2,
+      );
+    }
+    const assertAllowed = (allowed: Set<string>) => {
+      for (const key of Object.keys(flags)) {
+        if (!allowed.has(key)) {
+          emit({ ok: false, error: `unknown-flag:--${key}` }, 2);
+        }
+      }
+    };
+    const reqVal = (k: string): string | undefined => {
+      const v = flags[k];
+      if (v === true) {
+        emit({ ok: false, error: `missing-value:--${k}` }, 2);
+      }
+      return typeof v === "string" ? v : undefined;
+    };
+    const reqNonEmpty = (k: string): string | undefined => {
+      const v = reqVal(k);
+      if (v !== undefined && !v.trim()) {
+        emit({ ok: false, error: `empty-value:--${k}` }, 2);
+      }
+      return v;
+    };
+    const reqBool = (k: string): boolean => {
+      const v = flags[k];
+      if (v === undefined) return false;
+      if (v !== true) {
+        emit({ ok: false, error: `invalid-flag:--${k}-takes-no-value` }, 2);
+      }
+      return true;
+    };
+
+    if (sub === "run") {
+      assertAllowed(new Set(["cwd", "timeout-ms", "format"]));
+      const runCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const fmtRaw = reqNonEmpty("format") ?? "json";
+      if (fmtRaw !== "json" && fmtRaw !== "md") {
+        emit({ ok: false, error: "invalid-format: use json|md" }, 2);
+      }
+      const timeoutRaw = reqNonEmpty("timeout-ms");
+      let timeoutMs: number | undefined;
+      if (timeoutRaw !== undefined) {
+        const n = Number(timeoutRaw);
+        if (!Number.isInteger(n) || n < 1) {
+          emit(
+            { ok: false, error: "invalid-timeout-ms: positive integer >= 1" },
+            2,
+          );
+        }
+        timeoutMs = n;
+      }
+      const res = runHealthChecks({ cwd: runCwd, timeoutMs, format: fmtRaw });
+      if (!res.ok) emit(res, 1);
+      if (res.format === "md") {
+        process.stdout.write(res.markdown);
+        process.exit(0);
+      }
+      emit(res.report, 0);
+    }
+
+    if (sub === "open") {
+      assertAllowed(new Set(["cwd", "state-dir", "cycle", "owner"]));
+      const hCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const hState = reqNonEmpty("state-dir");
+      const cycleId = reqNonEmpty("cycle");
+      if (!cycleId) emit({ ok: false, error: "missing-required:--cycle" }, 2);
+      emit(
+        openHealthCycle({
+          cwd: hCwd,
+          cycleId,
+          owner: reqNonEmpty("owner"),
+          stateDir: hState,
+        }),
+      );
+    }
+
+    if (sub === "finding") {
+      assertAllowed(
+        new Set([
+          "cwd",
+          "state-dir",
+          "cycle",
+          "class",
+          "summary",
+          "blocker",
+          "owner",
+        ]),
+      );
+      const hCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const hState = reqNonEmpty("state-dir");
+      const cycleId = reqNonEmpty("cycle");
+      const issueClass = reqNonEmpty("class");
+      const summary = reqNonEmpty("summary");
+      if (!cycleId || !issueClass || !summary) {
+        emit(
+          {
+            ok: false,
+            error: "missing-required: --cycle, --class, and --summary",
+          },
+          2,
+        );
+      }
+      emit(
+        recordHealthFinding({
+          cwd: hCwd,
+          cycleId,
+          issueClass,
+          summary,
+          isBlocker: reqBool("blocker"),
+          owner: reqNonEmpty("owner"),
+          stateDir: hState,
+        }),
+      );
+    }
+
+    if (sub === "prevent") {
+      assertAllowed(
+        new Set([
+          "cwd",
+          "state-dir",
+          "class",
+          "kind",
+          "ref",
+          "manual-step",
+          "cycle",
+        ]),
+      );
+      const hCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const hState = reqNonEmpty("state-dir");
+      const issueClass = reqNonEmpty("class");
+      const kindRaw = reqNonEmpty("kind");
+      const ref = reqNonEmpty("ref");
+      if (!issueClass || !kindRaw || !ref) {
+        emit(
+          { ok: false, error: "missing-required: --class, --kind, and --ref" },
+          2,
+        );
+      }
+      if (kindRaw !== "auto-ticket" && kindRaw !== "non-automatable") {
+        emit(
+          {
+            ok: false,
+            error: "invalid-kind: use auto-ticket|non-automatable",
+          },
+          2,
+        );
+      }
+      const manualStep = reqNonEmpty("manual-step");
+      if (kindRaw === "non-automatable" && !manualStep) {
+        emit(
+          {
+            ok: false,
+            error: "missing-required:--manual-step-for-non-automatable",
+          },
+          2,
+        );
+      }
+      emit(
+        registerHealthPrevention({
+          cwd: hCwd,
+          issueClass,
+          kind: kindRaw,
+          ref,
+          manualStep,
+          cycleId: reqNonEmpty("cycle"),
+          stateDir: hState,
+        }),
+      );
+    }
+
+    if (sub === "resolve") {
+      assertAllowed(
+        new Set([
+          "cwd",
+          "state-dir",
+          "cycle",
+          "finding",
+          "all-blockers",
+          "evidence",
+        ]),
+      );
+      const hCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const hState = reqNonEmpty("state-dir");
+      const cycleId = reqNonEmpty("cycle");
+      const findingId = reqNonEmpty("finding");
+      const allBlockers = reqBool("all-blockers");
+      const evidence = reqNonEmpty("evidence");
+      if (!cycleId || !evidence) {
+        emit(
+          { ok: false, error: "missing-required: --cycle and --evidence" },
+          2,
+        );
+      }
+      if ((findingId && allBlockers) || (!findingId && !allBlockers)) {
+        emit(
+          {
+            ok: false,
+            error: "specify-exactly-one-of: --finding <id> or --all-blockers",
+          },
+          2,
+        );
+      }
+      emit(
+        resolveHealthFindings({
+          cwd: hCwd,
+          cycleId,
+          findingId,
+          allBlockers,
+          evidence,
+          stateDir: hState,
+        }),
+      );
+    }
+
+    if (sub === "close") {
+      assertAllowed(new Set(["cwd", "state-dir", "cycle"]));
+      const hCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const hState = reqNonEmpty("state-dir");
+      const cycleId = reqNonEmpty("cycle");
+      if (!cycleId) emit({ ok: false, error: "missing-required:--cycle" }, 2);
+      emit(closeHealthCycle({ cwd: hCwd, cycleId, stateDir: hState }));
+    }
+
+    if (sub === "status") {
+      assertAllowed(new Set(["cwd", "state-dir", "cycle", "format"]));
+      const hCwd = reqNonEmpty("cwd") ?? process.cwd();
+      const hState = reqNonEmpty("state-dir");
+      const fmtRaw = reqNonEmpty("format") ?? "json";
+      if (fmtRaw !== "json" && fmtRaw !== "md") {
+        emit({ ok: false, error: "invalid-format: use json|md" }, 2);
+      }
+      const res = getHealthStatus({
+        cwd: hCwd,
+        cycleId: reqNonEmpty("cycle"),
+        format: fmtRaw,
+        stateDir: hState,
+      });
+      if (!res.ok) emit(res, 1);
+      if (res.format === "md") {
+        process.stdout.write(res.markdown);
+        process.exit(0);
+      }
+      emit(res.report, 0);
+    }
+
+    emit(
+      {
+        ok: false,
+        error:
+          "usage: dn health <run|open|finding|prevent|resolve|close|status>",
+      },
+      2,
+    );
+  }
   case "report": {
     if (sub === "check") {
       const f = strFlag(flags, "file");
@@ -537,7 +809,7 @@ switch (cmd) {
       {
         ok: false,
         error:
-          "usage: dn <init|audit|route|explain|candidate|review|guard|gate|budget|handoff|report|hook>",
+          "usage: dn <init|audit|route|explain|candidate|review|guard|gate|budget|handoff|health|report|hook>",
         version: VERSION,
       },
       2,

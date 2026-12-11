@@ -45,11 +45,43 @@ export const RolesMapSchema = z
   .strict();
 export type RolesMap = z.infer<typeof RolesMapSchema>;
 
+export const HealthCheckConfigSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    cmd: z
+      .array(z.string().min(1))
+      .min(1)
+      .refine((arr) => arr[0]!.trim().length > 0, {
+        message: "healthCmds[].cmd[0] must not be blank",
+      }),
+  })
+  .strict();
+export type HealthCheckConfig = z.infer<typeof HealthCheckConfigSchema>;
+
 export const ProjectConfigSchema = z.object({
   commitCmd: z.array(z.string().min(1)).min(1).optional(),
   fixCmd: z.array(z.string().min(1)).min(1).optional(),
   quickCmd: z.array(z.string().min(1)).min(1).optional(),
   fullCmd: z.array(z.string().min(1)).min(1).optional(),
+  healthCmds: z
+    .array(HealthCheckConfigSchema)
+    .min(1)
+    .max(10)
+    .superRefine((items, ctx) => {
+      const seen = new Set<string>();
+      for (let i = 0; i < items.length; i++) {
+        const name = items[i]!.name;
+        if (seen.has(name)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [i, "name"],
+            message: `duplicate healthCmds name: ${name}`,
+          });
+        }
+        seen.add(name);
+      }
+    })
+    .optional(),
   allowFile: z.string().min(1).optional(),
   hooksInstalled: z.boolean().optional(),
   roles: RolesMapSchema.optional(),

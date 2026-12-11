@@ -88,6 +88,42 @@ export function openStateDb(
       exit_code INTEGER,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS health_cycles (
+      id TEXT PRIMARY KEY,
+      owner TEXT,
+      status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+      created_at TEXT NOT NULL,
+      closed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS health_findings (
+      id TEXT PRIMARY KEY,
+      cycle_id TEXT NOT NULL,
+      issue_class TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      is_blocker INTEGER NOT NULL CHECK (is_blocker IN (0, 1)),
+      resolved INTEGER NOT NULL CHECK (resolved IN (0, 1)),
+      resolve_evidence TEXT,
+      owner TEXT,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_health_findings_cycle
+      ON health_findings (cycle_id);
+
+    CREATE INDEX IF NOT EXISTS idx_health_findings_class
+      ON health_findings (issue_class);
+
+    CREATE TABLE IF NOT EXISTS health_preventions (
+      issue_class TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('auto-ticket', 'non-automatable')),
+      ref TEXT NOT NULL,
+      manual_step TEXT,
+      cycle_id TEXT,
+      updated_at TEXT NOT NULL
+    );
   `);
   return db;
 }
