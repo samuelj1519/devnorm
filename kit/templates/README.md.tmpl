@@ -49,7 +49,7 @@ dn audit --probe
 
 Choose a stable project ID and dedicated directory outside the checkout. Keep the ledger available to all local participants and hooks. Check the installed pre-commit and pre-push hooks and run them on a disposable branch. Only use `--force-hooks` after authorization to replace existing hooks. Use `--update-config` for selected configuration changes. Optional `--commit` sets a read-only commit check and `--fix` names the command to run explicitly for fixes. Inspect `recommended_roles` in routing output or configure role tiers such as `--role-review deep`. Bare `dn init` can install hooks from an existing configuration. Register the project explicitly for durable tracking. Review the resulting `.devnorm/config.json` and use the approved adoption process to commit it to the target baseline before starting the task example.
 
-When upgrading, stop old writers and preserve the prior ledger and backups. If `existing-ledger` is reported, register the original directory with `--state-dir` first. On missing state or identity mismatch, stop and restore the registered association. Never start an empty ledger to bypass a failure. Separate clones and machines need explicit handoff and trusted integration checks.
+When upgrading to 2.x, stop old writers, back up the ledger and rehearse the v7 migration on a copy. Keep the new ledger and logs if you roll back. Restore the old version and backup separately and reconcile any new writes before resuming. If `existing-ledger` is reported, register the original directory with `--state-dir` first. On missing state or identity mismatch, stop and restore the registered association. Never start an empty ledger to bypass a failure. Separate clones and machines need explicit handoff and trusted integration checks.
 
 ## Run a task
 
@@ -58,6 +58,8 @@ Work on a task branch. Replace example IDs and paths with actual values. Read th
 ```sh
 dn route --task "Correct a typo" --direct
 ```
+
+An incomplete classification can exit 2 with `incomplete-route-facts`. Supply missing facts. Remove repeated options from old scripts.
 
 For a direct change, verify the result independently, stage only the intended files, then run `dn guard tests` and `dn gate commit`. Keep existing tests, assertions and expected data. Check runner discovery using the project’s actual Bun or Node test command. The guard flags deleted or renamed tests, fewer assertions, new skips or focused tests, and assertion changes alongside implementation edits. If a check is blocked or inconclusive, inspect the reported case and get independent verification of any approved exception. Target updates still require full checks.
 
@@ -130,6 +132,28 @@ dn report check --task T1 --base "$BASE_SHA" --file report.json
 ```
 
 For an unrelated direct task use `dn report check --file report.json`. Only `deliveryVerdict=pass` indicates a passing report. Add `--require-pass` to make pending or failed verdicts exit nonzero. Record deployment, user acceptance and value separately.
+
+### Optional multi-file plan and acceptance checks
+
+For a formal task replace `--plan-file plan.md` with `--plan-set plan.json` in **both** registration and prior review. Use repository-root paths to regular files. Commit the manifest and all listed files. Changes to any of these bytes require registration and applicable review again. Keep result logs outside this list.
+
+```json
+{
+  "files": ["plan.md", "design.md"],
+  "checks": [
+    {"stage":"candidate", "target":"browser", "id":"V03", "assertion":"browser ready"},
+    {"stage":"candidate", "target":"browser", "id":"V15", "assertion":"reject old bundle", "expected":"wrong-version"}
+  ]
+}
+```
+
+Omit `checks` for a file-only plan. Otherwise declare one row per stage, target and ID. Pin a known `artifact` SHA-256 when available. Only `optional: true` makes a row advisory. Use `dn report --help` for the `runs` example. Add runs to the report above from the actual runner. Keep `verified` as an array, possibly empty. Record the loaded artifact digest, entry, environment, fixture, actor and evidence once per run. Use full Git IDs and the registration receipt. For each result copy the ID and assertion and record `passed`, `failed`, `not_run` (blocked before launch) or `error` (verifier failed after launch, business outcome unknown). For an expected rejection, `passed` also needs an exact `observed` reason.
+
+```sh
+dn report check --task T1 --base "$BASE_SHA" --stage candidate --file report.json --require-pass
+```
+
+Select one stage at a time. The default is `candidate`. For `combination` include `baseSha` and the merged tree. Use the candidate tree for `activation`, `userTask` and `benefit`. Each mandatory row needs one matching `direct` result. Label other sources `indirect` or `reused` and rerun required checks. Failures take precedence over missing results. Duplicates, unclassified gaps and missing mandatory checks prevent a pass. A report checks recorded claims only. Independently inspect the original evidence and confirm the actual host and user outcome.
 
 ## Skill and command reference
 

@@ -42,6 +42,8 @@ VERSION=X.Y.Z
 bun run verify --guard-base "$BASE_SHA" --version "$VERSION"
 ```
 
+本仓库在 `.devnorm/config.json` 的 `releaseReview` 中填写本次 `version`（不带 v）和全部正式任务 ID 数组 `tasks`。下一版按实际范围更新，同版本旧基线已要求的任务仍须复核。逐项核对前审、失败项补证及准确候选相对各目标旧基线的独立签署。发布器按 Git 对象核验远端发布组合。若用专用账本，给 `dn` 指定 `--state-dir "$STATE"`，仅在每次发布命令前加 `DEVNORM_STATE_DIR="$STATE"`，避免隔离测试继承。
+
 仅在准确组合通过全量验证且评审完成后继续。预演示例显式允许消费本地验证凭据，仅在已获准信任该凭据时使用 `--allow-local-verify`。使用 CI 凭据时按环境省略该选项。非默认远端加 `--source-remote NAME` 或 `--kit-remote NAME`。签名标签加 `--sign`。仅操作本地引用时加 `--local`。
 
 ```sh
@@ -60,6 +62,8 @@ bun run release "v$VERSION" --source "$PWD" --kit ../devnorm-kit \
 | 身份不明、旧回执不完整或发生冲突 | 保留现场和原回执，在原仓只读核对。不得换仓重试、清缓存重发、覆盖已发布标签或强推。已公开版本需要修正时按授权发布新版本。 |
 
 单仓原子推送只保证该仓的引用一起更新。发布器先回读源码端，再推 Kit。分别确认两个实际写入端的 `main`、附注标签对象和解引用提交，手动回读见[标准 5.3](standard/5-Git与发布协作.md#53-推送pr-与双仓纯编译发布)。空裸仓的默认分支如为 `master`，首次交付后应将默认分支调整为 `main`，或使用 `git clone -b main`。
+
+各目标落地并回读后，按任务核销。多任务可将 `[{"taskId":"T1","candidateId":"0123456789abcdef"}]` 中的示例替换为实际记录，执行 `dn review reconcile --batch pairs.json --target-ref refs/heads/main --landed "$LANDED"`。远端另加 `--remote origin` 并使用该端实际提交。只在本次执行内共享相同端点、引用、基线、提交和树的成功全检。逐项落账，遇错停止，确认现场后用原输入续办。取消须单独办理。
 
 两端标签可用后，执行 `bun run verify-kit "v$VERSION" --kit ../devnorm-kit`，核对源码标签重建产物与 Kit 标签的完整 Git 树。安装、宿主加载和用户任务单独验收。
 

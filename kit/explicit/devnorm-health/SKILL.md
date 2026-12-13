@@ -1,14 +1,14 @@
 ---
 name: devnorm-health
-description: Run periodic architecture health checks and enforce second-occurrence prevention via `dn health`.
+description: Run periodic architecture checks and prevent repeat failures.
 disable-model-invocation: true
 ---
-# DevNorm Periodic Health Check (Explicit Only)
+# Periodic health
 
-Run ONLY when explicitly asked for a milestone/periodic architecture check. Never push high-noise diagnostics into daily `pre-commit`.
+By request only. Keep noisy checks out of pre-commit.
 
-1. `dn health open --cycle <id>` and `dn health run` over registered `healthCmds` (boundaries, dead code/old APIs, test strength, complexity, stale docs); missing tools stay `not_run`/`uncovered`.
-2. Log issues via `dn health finding --cycle <id> --class <cls> --summary "..."` (`--blocker` for blockers).
-3. On any 2nd occurrence of a class, run `dn health prevent` (`auto-ticket` passing 4 questions + negative probe, or `non-automatable` + `--manual-step`).
-4. Route systemic fixes via main `devnorm`; re-verify and close blockers with `dn health resolve --evidence "..."`.
-5. Close only via `dn health close --cycle <id>` (`HealthInv`).
+1. `dn health open --cycle C` then `dn health run` for `healthCmds`. Missing tools stay `not_run`/`uncovered`.
+2. `dn health finding --cycle C --class K --summary "..."`. Reuse K for the same violated rule. Add `--blocker` for blockers.
+3. On each recurrence retest prior safeguards. Find missed cases. Use `dn health prevent --class K --kind auto-ticket --ref T` after checking defect, native alternatives, offline concurrency and cost. If automation is infeasible use `--kind non-automatable`, justify in `--ref` and give steps and exit criteria in `--manual-step`.
+4. Route systemic fixes via `devnorm`. Check the rejection reason and a valid case. Run `dn health resolve --cycle C --finding F --evidence "..."` with results.
+5. `dn health close --cycle C` enforces `HealthInv`.

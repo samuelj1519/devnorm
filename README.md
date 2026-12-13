@@ -20,6 +20,7 @@ npx skills add samuelj1519/devnorm-kit -g
 export PATH="$HOME/.agents/skills/devnorm/bin:$PATH"
 command -v dn
 dn --version
+dn capabilities --json --expect "$HOME/.agents/skills/devnorm/capabilities.json"
 ```
 
 Confirm the installed path, version and actual host loading. Agent Skills hosts include Codex, Antigravity (`agy`), Grok, Claude Code, Cursor and `omp`. Git hooks and optional host hooks need separate checks. To try unreleased features, build and check a local preview in the source repository.
@@ -50,7 +51,8 @@ Use your own stable project ID and dedicated directory. For tracked settings, us
 - For a known, bounded and reversible change preserving contracts, core journeys and guarantees, use `dn route --task "Correct a typo" --direct`. Verify the outcome independently, stage intended files and run `dn guard tests` and `dn gate commit`.
 - For a core change, prepare the plan on a task branch. Run `dn route --task "Change checkout" --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`. Add `--remote origin` if the task includes remote delivery. Check the task ID and digest. Classification alone leaves the task unregistered.
 - Follow the listed cards. Obtain applicable non-author design approval before coding. Pin the candidate to T1, obtain independent sign-off, run the target gate and reconcile the actual result. Repeat the applicable checks if the plan, base or candidate changes. A bare `dn gate push` checks the local sentinel only.
-- In a preview, use `--area ui,tdd` and `--language zh` to guide card selection. Declare production impact with `--production` and supply risk facts. Omit `--direct` for production.
+- With 2.x, incomplete risk facts can exit 2. Supply the missing facts. For a multi-file plan use `--plan-set plan.json` in both registration and prior review. Optionally define mandatory checks and run `dn report check --task T1 --stage candidate --file report.json --require-pass`. See the [upgrade notes](CHANGELOG.md).
+- Use `--area ui,tdd` and `--language zh` to guide card selection. Declare production impact with `--production` and supply risk facts. Omit `--direct` for production.
 - Resume by ID with `dn handoff --task T1 --format json`. Check registration, plan digest and next action before writing. For automation add `--require-pass` to `dn report check` to require `deliveryVerdict=pass`. Check receipts, deployment and user outcomes separately.
 
 See the [Kit walkthrough](kit/templates/README.md.tmpl) for complete commands, and the [adoption template](templates/项目接入.md) for existing projects. The installed Kit corresponds to its tag. Use a source preview to try changes that have yet to ship.

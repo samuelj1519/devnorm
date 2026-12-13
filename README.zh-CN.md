@@ -20,6 +20,7 @@ npx skills add samuelj1519/devnorm-kit -g
 export PATH="$HOME/.agents/skills/devnorm/bin:$PATH"
 command -v dn
 dn --version
+dn capabilities --json --expect "$HOME/.agents/skills/devnorm/capabilities.json"
 ```
 
 核对安装路径、版本和实际宿主加载情况。适用宿主包括 Codex、Antigravity（`agy`）、Grok、Claude Code、Cursor 和 `omp`。Git 钩子与可选的宿主钩子分别验证。试用未发布功能时，请在源码仓库生成独立预览，核对随包命令。
@@ -50,7 +51,8 @@ dn audit --probe
 - 影响已知、有界可恢复，且保持原契约、核心流程与关键保证时，可运行 `dn route --task "修正文案错字" --direct`。独立确认结果，暂存预期文件，再执行 `dn guard tests` 和 `dn gate commit`。
 - 改动核心流程时，先在任务分支准备方案，执行 `dn route --task "修改结算流程" --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`。需要远端交付时加 `--remote origin`。核对任务 ID 和方案摘要。仅传事实做分级不会登记任务。
 - 阅读返回的卡片。需要前审时，取得非作者批准后再开始实现。固定 T1 的准确候选，完成独立复核与目标检查后，按实际落地结果核销。方案、基线或候选变化时重新取得适用证据。无参 `dn gate push` 只检查本地哨兵。
-- 预览版可用 `--area ui,tdd` 和 `--language zh` 指明领域及目标语言。影响生产时传 `--production` 并补齐风险事实，不能与 `--direct` 同用。
+- 2.x 缺少风险事实时可能退出 2，请按提示补齐。多文件方案在登记与前审时都用 `--plan-set plan.json`。列出必验项后用 `dn report check --task T1 --stage candidate --file report.json --require-pass` 检查。升级与回退见[变更记录](CHANGELOG.md)。
+- 可用 `--area ui,tdd` 和 `--language zh` 指明领域及目标语言。影响生产时传 `--production` 并补齐风险事实，不能与 `--direct` 同用。
 - 续办时先查 `dn handoff --task T1 --format json`，核对登记、方案摘要和下一步。脚本在 `dn report check` 后加 `--require-pass`，仅在 `deliveryVerdict=pass` 时返回 0。目标回执、部署、用户验收与收益分别核实。
 
 完整命令见[项目接入模板](templates/项目接入.md)和 [Kit 操作示例](kit/templates/README.md.tmpl)。已安装的 Kit 以所选标签对应的版本为准。

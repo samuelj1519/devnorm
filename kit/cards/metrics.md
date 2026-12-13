@@ -2,7 +2,7 @@
 id: metrics
 rules: [bounded-dispatch]
 sources: [standard/2-任务与协作流程.md, standard/3-质量与标准演进.md]
-synced: 1.4.2
+synced: 2.0.0
 ---
 # Bounded dispatch
 
