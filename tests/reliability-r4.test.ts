@@ -1343,6 +1343,29 @@ test("default verification guards the committed delta from upstream, origin or t
   }
 }, 90000);
 
+test("root dependency links leave the release tree clean without hiding neighboring edits", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "dn-linked-deps-"));
+  try {
+    const cwd = path.join(dir, "source");
+    initTempGitRepo(cwd);
+    const repo = (...args: string[]) => gitOrThrow(args, { cwd }).trim();
+    repo("config", "core.excludesFile", "/dev/null");
+    cpSync(path.join(rootDir, ".gitignore"), path.join(cwd, ".gitignore"));
+    repo("add", ".gitignore");
+    repo("commit", "-qm", "ignore project dependencies");
+    symlinkSync(
+      path.join(rootDir, "node_modules"),
+      path.join(cwd, "node_modules"),
+      "dir",
+    );
+    expect(repo("status", "--porcelain")).toBe("");
+    writeFileSync(path.join(cwd, "pending.ts"), "export {};");
+    expect(repo("status", "--porcelain")).toBe("?? pending.ts");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("release guards every actual main delta even when the pinned base and candidate trees match", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "dn-moving-main-"));
   try {

@@ -6,7 +6,7 @@ __pycache__/
 /verification/临时*/
 /states/
 
-/node_modules/
+/node_modules
 /.cache/
 /dist/
 /spec/.lake/

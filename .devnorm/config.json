@@ -11,8 +11,8 @@
   "allowFile": "verification/test-guard-allow.json",
   "targetBranches": ["main"],
   "releaseReview": {
-    "version": "2.0.0",
-    "tasks": ["dn-repair", "dn-opt", "AF-20261213", "CTX-20261213", "P2-20261213", "P3-20261213", "P32-20261213", "P32STOP", "DN2"]
+    "version": "2.0.1",
+    "tasks": ["DN201"]
   },
   "hooksInstalled": false
 }

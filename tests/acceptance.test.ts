@@ -40,6 +40,7 @@ function project() {
   const env = {
     ...process.env,
     HOME: root,
+    PATH: "/usr/bin:/bin",
     DEVNORM_STATE_DIR: join(root, "state"),
     GIT_ALLOW_PROTOCOL: "file",
     GIT_CONFIG_GLOBAL: "/dev/null",
