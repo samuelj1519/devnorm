@@ -428,6 +428,9 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
       2,
       0,
       `- ${r.role} · ${r.instruction} · ${r.currentCards?.join(", ")}`,
+      ...(r.taskRoutePersisted
+        ? ["- 登记卡片 " + (r.cards?.join(", ") ?? "请回查原分级回执")]
+        : []),
       ...(r.behaviors ?? []).map(
         (b) => `- ${b.stage} / ${b.target} / ${b.id} → ${b.checks.join(", ")}`,
       ),

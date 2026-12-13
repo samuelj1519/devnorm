@@ -46,7 +46,7 @@ import {
   recordTaskRoute,
   signReview,
 } from "./review.ts";
-import { evaluateRouteStrict } from "./route.ts";
+import { evaluateRouteStrict, specialistCards } from "./route.ts";
 import { openStateDb } from "./state.ts";
 import { resolveGitRepoRoot } from "../shared/git.ts";
 
@@ -694,16 +694,7 @@ switch (cmd) {
     const currentCards =
       core.class === "direct"
         ? core.cards
-        : core.cards.filter(
-            (id) =>
-              ![
-                "prior-review",
-                "implement",
-                "review",
-                "verify",
-                "close",
-              ].includes(id),
-          );
+        : ["design", ...specialistCards(core.cards)];
     const receipt = {
       ...core,
       currentCards,
@@ -755,6 +746,7 @@ switch (cmd) {
         targetRef: reqVal("target-ref"),
         remote: reqVal("remote"),
         factsFingerprint,
+        cards: core.cards,
         stateDir: routeStateDir,
       });
       if (!persisted.ok) {

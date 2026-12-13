@@ -43,6 +43,7 @@ interface Review {
   base_explicit: number | null;
 }
 export interface Route {
+  facts_fingerprint?: string | null;
   tier: "direct" | "formal";
   task_id: string;
   summary: string | null;

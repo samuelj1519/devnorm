@@ -1320,6 +1320,7 @@ export function recordTaskRoute(opts: {
   targetRef?: string | undefined;
   remote?: string | undefined;
   factsFingerprint?: string | undefined;
+  cards?: string[];
   stateDir?: string | undefined;
 }) {
   const taskId = opts.taskId.trim();
@@ -1381,7 +1382,7 @@ export function recordTaskRoute(opts: {
             (opts.planSha256
               ? "external"
               : (existing?.plan_source ?? "route")));
-      const nextFingerprint = sha256Bytes(
+      const digest = sha256Bytes(
         JSON.stringify({
           tier: opts.tier,
           priorReq,
@@ -1392,12 +1393,16 @@ export function recordTaskRoute(opts: {
           facts: opts.factsFingerprint ?? null,
         }),
       ).slice(0, 24);
+      const nextFingerprint = opts.cards
+        ? digest + "|1|" + opts.cards.join(",")
+        : digest;
       let nextRevision = 1;
       if (existing) {
         const prevRev = existing.route_revision || 1;
         const materialChange =
           existing.facts_fingerprint !== null
-            ? existing.facts_fingerprint !== nextFingerprint
+            ? existing.facts_fingerprint !== digest &&
+              existing.facts_fingerprint !== nextFingerprint
             : existing.tier !== opts.tier ||
               existing.prior_review_required !== priorReq ||
               existing.review_required !== revReq ||

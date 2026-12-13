@@ -63,7 +63,9 @@ An incomplete classification can exit 2 with `incomplete-route-facts`. Supply mi
 
 For a direct change, verify the result independently, stage only the intended files, then run `dn guard tests` and `dn gate commit`. Keep existing tests, assertions and expected data. Check runner discovery using the project’s actual Bun or Node test command. The guard flags deleted or renamed tests, fewer assertions, new skips or focused tests, and assertion changes alongside implementation edits. If a check is blocked or inconclusive, inspect the reported case and get independent verification of any approved exception. Target updates still require full checks.
 
-For an existing task, validate the trusted CLI and chain the same path with `&& dn handoff --task T1 --brief`. Check scope, budget, unresolved operations, plan, applicable approvals and action. Use `currentCards` for this stage. Keep the original specialist cards. Repeat without `--brief` for full files and review history. On new tasks `dn route` accepts `--brief` to omit model suggestions. A receipt grants no authority.
+For an existing task, validate the trusted CLI and chain the same path with `&& dn handoff --task T1`. Check scope, budget, unresolved operations, plan, applicable approvals and action. See `resume.cards` for the registered list and `currentCards` for this stage. If the list is unavailable, recover the original route receipt. Changing registered cards starts a new revision. A receipt grants no authority.
+
+Optionally add `--brief` to task handoff to trim history or to `dn route` to omit model suggestions. Both modes keep the same decisions and obligations.
 
 ### Formal example with local delivery
 

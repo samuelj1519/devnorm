@@ -12,6 +12,7 @@ import {
 import { mergeTreeFor } from "./gates.ts";
 import type { HandoffState } from "./handoff.ts";
 import { readPlanSet } from "./plan.ts";
+import { registeredCards, specialistCards } from "./route.ts";
 import { CURRENT_SCHEMA_VERSION, registeredProject } from "./state.ts";
 import { sourceRef } from "./tasks.ts";
 
@@ -314,9 +315,20 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
     accounted: ["close"],
     verify_base: ["review", "close"],
   };
+  const registered = registeredCards(route?.facts_fingerprint);
+  const activeCards = cards[instruction.action];
+  if (
+    activeCards.some((id) =>
+      ["design", "implement", "debug", "review"].includes(id),
+    )
+  )
+    activeCards.push(...specialistCards(registered ?? []));
   return {
     ...instruction,
-    currentCards: cards[instruction.action],
+    cards: registered,
+    ...(route &&
+      !registered && { cardSource: "original-route-receipt-required" }),
+    currentCards: [...new Set(activeCards)],
     ...(behaviors && { behaviors }),
     projectId,
     taskId,

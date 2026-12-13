@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -30,7 +31,8 @@ test("brief and full receipts preserve checks, stop conditions and approval appl
       result.exitCode,
       result.stdout.toString() + result.stderr.toString(),
     ).toBe(status);
-    return JSON.parse(result.stdout.toString());
+    const output = result.stdout.toString();
+    return command.endsWith("--format md") ? output : JSON.parse(output);
   }
   const stage = "candidate",
     target = "web";
@@ -94,6 +96,50 @@ test("brief and full receipts preserve checks, stop conditions and approval appl
       ).behaviors,
     ).toEqual(behaviors);
     expect(handoff("implement", "implement").priorReview.applicable).toBe(true);
+    const active = handoff("implement", "ui");
+    expect(active.cards).toEqual(common.cards);
+    expect(active.currentCards).toEqual(["implement", "ui"]);
+    expect(cli("handoff --task T --format md")).toContain(
+      common.cards.join(", "),
+    );
+    const register = query + ",tdd --task-id T2 --plan-set checks.json";
+    const original = cli(register);
+    expect(cli(register + " --brief").routeRevision).toBe(1);
+    const resume = () => cli("handoff --task T2 --brief").resume;
+    expect(resume().currentCards).toEqual([
+      "prior-review",
+      "design",
+      "tdd",
+      "ui",
+    ]);
+    const db = new Database(join(env.DEVNORM_STATE_DIR, "state.sqlite"));
+    try {
+      for (const suffix of ["", "|1|../unknown"]) {
+        db.query(
+          "UPDATE task_routes SET facts_fingerprint=substr(facts_fingerprint,1,24)||? WHERE task_id='T2'",
+        ).run(suffix);
+        expect(resume()).toMatchObject({
+          cards: null,
+          cardSource: "original-route-receipt-required",
+        });
+        expect(cli("handoff --task T2 --format md")).toContain(
+          "请回查原分级回执",
+        );
+      }
+      db.exec(
+        "UPDATE task_routes SET facts_fingerprint=substr(facts_fingerprint,1,24) WHERE task_id='T2'",
+      );
+    } finally {
+      db.close();
+    }
+    expect(cli(register).routeRevision).toBe(1);
+    expect(resume().cards).toEqual(original.cards);
+    cli(
+      "review prior --task T2 --plan-set checks.json --author A --reviewer D --verdict PASS",
+    );
+    expect(cli(register + " --language zh").routeRevision).toBe(2);
+    expect(resume().currentCards).toContain("writing-zh");
+    expect(resume().priorReview.verdict).toBe("pending");
     put("plan.md", "changed");
     const drift = handoff("revise_plan", "design");
     expect(drift.priorReview.applicable).toBe(false);
@@ -102,6 +148,9 @@ test("brief and full receipts preserve checks, stop conditions and approval appl
     put("plan.md", "checkout");
     cli("budget init --task T --cap 2 --authorized");
     cli("budget reserve --task T --cause write --op op-1");
+    expect(handoff("query_operation", "incident").currentCards).toEqual([
+      "incident",
+    ]);
     expect(handoff("query_operation", "incident").instruction).toContain(
       "op-1",
     );

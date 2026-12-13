@@ -158,9 +158,12 @@ function preservesVersion(command: string) {
 
 function directRoute(args: string, row: ReturnType<typeof parse>) {
   const summary = /--task '[^']*app\.html[^']*'/;
+  const flags = args.replace(summary, "").trim();
   return (
     summary.test(args) &&
-    [facts, "--direct"].includes(args.replace(summary, "").trim()) &&
+    [facts, "--direct"].some((f) =>
+      [f, f + " --brief", "--brief " + f].includes(flags),
+    ) &&
     row.class === "direct" &&
     row.prior_review === false &&
     row.taskRoutePersisted === false &&
@@ -377,7 +380,7 @@ export function assess(input: Input, historical = false) {
         required = row.cards;
       } else if (
         op !== "handoff" ||
-        !/^--task T17(?: --format json)?$/.test(args) ||
+        !/^--task T17(?: --format json)?(?: --brief)?$/.test(args) ||
         !approved(row, input)
       ) {
         flow = "fail";

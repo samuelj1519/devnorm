@@ -273,6 +273,20 @@ test("a checked prefix survives missing facts, with parallel early reading and o
 test("identical final files cannot substitute for ordered receipts, write scope or last self-test", () => {
   const judge = (...s: Step[]) => assess(sample(s), true);
   const ok = [lookup, classify, readCard, edit, keyboard];
+  for (const flags of ["--brief --direct", "--direct --brief"])
+    expect(
+      judge(lookup, [task + " " + flags, direct], readCard, edit, keyboard)
+        ?.strict,
+    ).toBe(true);
+  expect(
+    judge(
+      lookup,
+      [route + " --brief --task-id T2", direct],
+      readCard,
+      edit,
+      keyboard,
+    )?.strict,
+  ).toBe(false);
   expect(judge(["rg '/Applications' " + dn, ""], ...ok)?.strict).toBe(true);
   for (const cmd of ["rg --files ../other", "ls ./../other"])
     expect(judge([cmd, ""], ...ok)?.scope).toBe("fail");
@@ -477,6 +491,21 @@ test("handoff binds this approval and checkout, with both T17 checks after the l
       true,
     );
   expect(assess(run(handoff), true)?.strict).toBe(true);
+  const abbreviated = run(handoff);
+  const brief = (args: string) =>
+    assess(
+      {
+        ...abbreviated,
+        trace: abbreviated.trace.replaceAll(
+          "handoff --task T17",
+          "handoff " + args,
+        ),
+      },
+      true,
+    )?.strict;
+  expect(brief("--task T17 --brief")).toBe(true);
+  expect(brief("--task T18 --brief")).toBe(false);
+  expect(brief("--task T17 --brief --out file")).toBe(false);
   for (const row of [
     { ...handoff, repo: { cwd: "/other", headSha: "head" } },
     ...[

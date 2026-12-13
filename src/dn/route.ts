@@ -61,6 +61,37 @@ export interface RouteVerdict {
   };
 }
 
+const specialists = new Set([
+  "tdd",
+  "debug",
+  "ui",
+  "incident",
+  "metrics",
+  "writing-zh",
+]);
+const cardIds = new Set([
+  ...specialists,
+  "prior-review",
+  "design",
+  "implement",
+  "review",
+  "verify",
+  "close",
+]);
+
+export function specialistCards(cards: string[]) {
+  return cards.filter((id) => specialists.has(id));
+}
+
+export function registeredCards(fingerprint?: string | null) {
+  const match = /^[0-9a-f]{24}\|1\|([a-z,-]*)$/.exec(fingerprint ?? "");
+  if (!match) return null;
+  const ids = match[1] ? match[1].split(",") : [];
+  return ids.every((id) => cardIds.has(id)) && new Set(ids).size === ids.length
+    ? ids
+    : null;
+}
+
 const SENSITIVE_PATH_PATTERNS: Array<{
   re: RegExp;
   signal: string;
