@@ -141,6 +141,11 @@ def main (args : List String) : IO Unit := do
   let routeEntries := Facts.all.map fun f => "  " ++ renderRouteEntry f
 
   let probes := taskSamples.map fun (label, ok) => jStr label ++ ": " ++ jBool ok
+  let stages := stageSamples.map fun (label, verdict) =>
+    jStr label ++ ": " ++ jStr (match verdict with
+      | .pass => "pass"
+      | .pending => "pending"
+      | .fail => "fail")
   let specJson :=
     "{\n" ++
     "  \"schemaVersion\": 1,\n" ++
@@ -149,6 +154,7 @@ def main (args : List String) : IO Unit := do
     "  \"verifiedTheorems\": [\n" ++ String.intercalate ",\n" theoremEntries ++ "\n  ],\n" ++
     "  \"routeTable\": [\n" ++ String.intercalate ",\n" routeEntries ++ "\n  ],\n" ++
     "  \"taskSamples\": {" ++ String.intercalate ", " probes ++ "},\n" ++
+    "  \"stageSamples\": {" ++ String.intercalate ", " stages ++ "},\n" ++
     "  \"rules\": [\n" ++ String.intercalate ",\n" (allRules.map renderRule) ++ "\n  ],\n" ++
     "  \"gates\": [\n" ++ String.intercalate ",\n" (allGates.map renderGate) ++ "\n  ],\n" ++
     "  \"protocols\": [\n" ++ String.intercalate ",\n" (allProtocols.map renderProtocol) ++ "\n  ]\n" ++

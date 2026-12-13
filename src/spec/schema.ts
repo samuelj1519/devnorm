@@ -64,6 +64,9 @@ export const SpecIrSchema = z.object({
   ),
   routeTable: z.array(RouteRowSchema).length(64),
   taskSamples: z.record(z.string(), z.boolean()).optional(),
+  stageSamples: z
+    .record(z.string(), z.enum(["pass", "pending", "fail"]))
+    .optional(),
   rules: z.array(RuleSchema).min(1),
   gates: z.array(GateSchema).min(1),
   protocols: z.array(ProtocolSchema).min(1),

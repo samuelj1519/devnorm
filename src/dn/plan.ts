@@ -15,10 +15,9 @@ const text = z
   .string()
   .min(1)
   .refine((s) => s === s.trim() && s.isWellFormed());
+const identity = { id: text, stage: StageSchema, target: text };
 const CheckSchema = z.strictObject({
-  id: text,
-  stage: StageSchema,
-  target: text,
+  ...identity,
   assertion: text,
   expected: text.optional(),
   artifact: z
@@ -28,10 +27,39 @@ const CheckSchema = z.strictObject({
   optional: z.boolean().optional(),
 });
 export type PlanCheck = z.infer<typeof CheckSchema>;
+const BehaviorSchema = z.strictObject({
+  ...identity,
+  checks: z.array(text).min(1),
+});
+export type PlanBehavior = z.infer<typeof BehaviorSchema>;
 const ManifestSchema = z.strictObject({
   files: z.array(text).min(1),
   checks: z.array(CheckSchema).default([]),
+  behaviors: z.array(BehaviorSchema).min(1).optional(),
 });
+
+function validateChecks(checks: PlanCheck[], behaviors?: PlanBehavior[]) {
+  const key = ({ stage, target, id }: PlanCheck | PlanBehavior, ref = id) =>
+    JSON.stringify([stage, target, ref]);
+  const index = new Map(checks.map((check) => [key(check), check]));
+  if (index.size !== checks.length) throw new Error("duplicate-plan-set-check");
+  const seen = new Set<string>();
+  for (const behavior of behaviors ?? []) {
+    const label = key(behavior);
+    if (seen.has(label))
+      throw new Error("duplicate-plan-set-behavior:" + label);
+    seen.add(label);
+    const refs = new Set<string>();
+    for (const id of behavior.checks) {
+      const check = index.get(key(behavior, id));
+      const ref = label + ":" + id;
+      if (refs.has(id)) throw new Error("duplicate-behavior-check:" + ref);
+      if (!check) throw new Error("unknown-behavior-check:" + ref);
+      if (check.optional) throw new Error("optional-behavior-check:" + ref);
+      refs.add(id);
+    }
+  }
+}
 
 export function parseUniqueJson(raw: string): unknown {
   let count = 0;
@@ -108,21 +136,17 @@ export function readPlanSet(cwd: string, name: string, tree?: string) {
   const root = tree === undefined ? resolveGitRepoRoot(cwd) : cwd;
   if (!root) throw new Error("plan-set-requires-repo");
   const raw = readFiles(root, [name], tree)[0]!;
-  const { files, checks } = ManifestSchema.parse(
+  const { files, checks, behaviors } = ManifestSchema.parse(
     parseUniqueJson(new TextDecoder("utf-8", { fatal: true }).decode(raw)),
   );
   if (new Set([name, ...files]).size !== files.length + 1)
     throw new Error("duplicate-plan-set-path");
-  const keys = checks.map(({ stage, target, id }) =>
-    JSON.stringify([stage, target, id]),
-  );
-  if (new Set(keys).size !== checks.length)
-    throw new Error("duplicate-plan-set-check");
+  validateChecks(checks, behaviors);
   files.sort();
   const contents = readFiles(root, files, tree);
   const digest = hashObject({
     manifest: [name, sha256Bytes(raw)],
     files: files.map((file, i) => [file, sha256Bytes(contents[i]!)]),
   });
-  return { digest, checks };
+  return { digest, checks, ...(behaviors && { behaviors }) };
 }

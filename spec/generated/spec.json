@@ -27,6 +27,10 @@
   {"name": "DevNorm.contributor_excluded_after_trace", "axioms": ["propext", "Quot.sound"]},
   {"name": "DevNorm.base_advance_invalidates_review", "axioms": ["propext", "Quot.sound", "Classical.choice"]},
   {"name": "DevNorm.stale_evidence_stays_invalid", "axioms": ["propext", "Quot.sound"]},
+  {"name": "DevNorm.behavior_refs_iff", "axioms": ["Quot.sound", "propext"]},
+  {"name": "DevNorm.stage_pass_iff", "axioms": ["propext", "Quot.sound", "Classical.choice"]},
+  {"name": "DevNorm.stage_permutation", "axioms": ["propext", "Quot.sound"]},
+  {"name": "DevNorm.stage_failure_dominates", "axioms": ["Quot.sound", "propext"]},
   {"name": "DevNorm.scan_checks_iff", "axioms": ["propext", "Quot.sound"]},
   {"name": "DevNorm.checks_permutation", "axioms": ["propext", "Quot.sound"]},
   {"name": "DevNorm.failed_check_blocks", "axioms": ["propext", "Quot.sound"]},
@@ -110,6 +114,7 @@
   {"known": true, "reversible": true, "bounded": true, "contractChange": true, "coreProduct": true, "guaranteeChange": true, "needsPriorReview": true, "route": "formal"}
   ],
   "taskSamples": {"unsigned": false, "signed": true, "revised": false, "authorA": false, "authorB": false, "independent": true, "newBase": false, "newPlan": false, "reapproved": true},
+  "stageSamples": {"optionalFailure": "pass", "wrongStage": "pending", "activated": "pass", "unmappedMissing": "pending", "stale": "pending", "indirect": "pending", "duplicate": "pending", "failureWithGap": "fail", "failureLast": "fail"},
   "rules": [
   {
     "id": "simple-route",
@@ -164,7 +169,7 @@
     "appliesSummary": "Any write to an integration target (`commitTarget`, `pushTarget`, `merge`, `publish`).",
     "requiredGuards": ["authorized", "trustedFull", "currentProof", "priorReview", "independentReview"],
     "cards": ["close"],
-    "theorems": ["DevNorm.inv_step", "DevNorm.auth_mono", "DevNorm.auth_mono_run", "DevNorm.reach_rechecked_after_base_advance", "DevNorm.base_advance_invalidates_review", "DevNorm.stale_evidence_stays_invalid", "DevNorm.scan_checks_iff", "DevNorm.checks_permutation", "DevNorm.failed_check_blocks", "DevNorm.duplicate_check_blocks", "DevNorm.last_wins_counterexample", "DevNorm.guards_necessary"]
+    "theorems": ["DevNorm.inv_step", "DevNorm.auth_mono", "DevNorm.auth_mono_run", "DevNorm.reach_rechecked_after_base_advance", "DevNorm.base_advance_invalidates_review", "DevNorm.stale_evidence_stays_invalid", "DevNorm.behavior_refs_iff", "DevNorm.stage_pass_iff", "DevNorm.stage_permutation", "DevNorm.stage_failure_dominates", "DevNorm.scan_checks_iff", "DevNorm.checks_permutation", "DevNorm.failed_check_blocks", "DevNorm.duplicate_check_blocks", "DevNorm.last_wins_counterexample", "DevNorm.guards_necessary"]
   },
   {
     "id": "production-recovery",

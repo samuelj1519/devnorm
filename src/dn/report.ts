@@ -52,6 +52,8 @@ export function reportHelp(cwd: string) {
     }),
     planSet: {
       note: "Use --task and add runs to the report. Only the selected stage counts (default candidate). Use the exact route, commit and tree. For combination add baseSha and use the merged tree. Check actual adoption separately.",
+      behaviors:
+        "Optional plan-set behaviors map an id to mandatory check IDs in the same stage and target. See acceptance.behaviors for their results and gaps. All other mandatory checks still count.",
       results:
         "Use passed, failed, error (verifier failed after launch), or not_run (never started). A planned rejection needs the exact observed reason. Mandatory checks each need one direct result. Indirect and reused evidence leave them pending.",
       runs: [

@@ -427,7 +427,10 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
     lines.splice(
       2,
       0,
-      `- ${r.role} · ${r.instruction}`,
+      `- ${r.role} · ${r.instruction} · ${r.currentCards?.join(", ")}`,
+      ...(r.behaviors ?? []).map(
+        (b) => `- ${b.stage} / ${b.target} / ${b.id} → ${b.checks.join(", ")}`,
+      ),
       `- 修订 ${r.routeRevision ?? "未知"} · 方案 ${r.planSource ?? "未知"} ${r.planSha256 ?? ""} (${r.planStatus}) · 前审 ${r.priorReview?.applicable ? r.priorReview.verdict : "待核对原件"}`,
       `- 候选 ${s.layers.candidate} · 基线 ${r.evidence?.subject.base ?? "未知"} · 组合全检 ${s.layers.combination}`,
       ...r.failures.map((x) => "- 失败 " + x),
@@ -585,4 +588,23 @@ export function createHandoff(opts: HandoffOptions): HandoffResult {
   }
 
   return { ok: true, format, writtenTo: validatedOut, snapshot, markdown };
+}
+
+// Keep the decision intact. The full view also lists files and historical reviews.
+export function briefHandoff(snapshot: HandoffSnapshot) {
+  const { repo, stateStore, config, ...decision } = snapshot;
+  const { cwd, branch, headSha, dirty, changedTotal } = repo;
+  const { reviews, ...state } = stateStore;
+  return {
+    ...decision,
+    repo: { cwd, branch, headSha, dirty, changedTotal },
+    config: { hooksInstalled: config.hooksInstalled, error: config.error },
+    stateStore: {
+      ...state,
+      reviews: reviews.filter(
+        (r) => !r.historical || r.gaps.length || r.verdict === "FAIL",
+      ),
+    },
+    full: "Repeat without --brief",
+  };
 }

@@ -177,7 +177,7 @@ export function renderHealthRunMarkdown(r: HealthRunReport): string {
       lines.push(
         `- **${c.name}**: \`${tag}\` (${c.elapsedMs}ms) — \`${c.cmd.join(" ")}\``,
       );
-      if (!c.ok && c.outputPreview) {
+      if (c.outputPreview) {
         lines.push(`  - ${c.outputPreview.replace(/\s+/g, " ").slice(0, 200)}`);
       }
     }

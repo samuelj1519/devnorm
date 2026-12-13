@@ -33,6 +33,13 @@ export const RunSchema = z.strictObject({
 type Run = z.infer<typeof RunSchema>;
 type Row = { run: Run; result: Run["results"][number] };
 
+function verdict(
+  failed: boolean,
+  pending: boolean,
+): "fail" | "pending" | "pass" {
+  return failed ? "fail" : pending ? "pending" : "pass";
+}
+
 function mismatch(
   subject: DeliverySubject,
   route: Route,
@@ -98,7 +105,7 @@ export function checkAcceptance(
       rows.set(k, group);
     }
   }
-  // scan_checks_iff: retain every row, require one eligible success per mandatory check.
+  // stage_pass_iff: retain every row, require one eligible success per mandatory check.
   const compare = (check: PlanCheck) => {
     const { target, id, assertion } = check;
     const group = rows.get(key(target, id)) ?? [];
@@ -117,7 +124,7 @@ export function checkAcceptance(
       else if (check.expected !== undefined && observed !== check.expected)
         failed.add("wrong-rejection-reason");
     }
-    const status = failed.size ? "fail" : gaps.size ? "pending" : "pass";
+    const status = verdict(failed.size > 0, gaps.size > 0);
     if (!check.optional) {
       const label = [stage, target, id].join(":") + ":";
       if (failed.size) failures.push(label + [...failed].sort().join(","));
@@ -135,5 +142,22 @@ export function checkAcceptance(
   const required = checks.filter((c) => !c.optional).map(compare);
   const optional = checks.filter((c) => c.optional).map(compare);
   if (!required.length) missing.push("no-required-checks-for-stage:" + stage);
-  return { stage, required, optional };
+  const result = { stage, required, optional };
+  if (!plan.behaviors) return result;
+  const byCheck = new Map(required.map((c) => [key(c.target, c.id), c]));
+  const behaviors = plan.behaviors
+    .filter((b) => b.stage === stage)
+    .map(({ target, id, checks }) => {
+      const outcomes = checks.map((ref) => {
+        // readPlanSet resolves each reference to a mandatory check in this scope.
+        const { status, reasons } = byCheck.get(key(target, ref))!;
+        return { id: ref, status, reasons };
+      });
+      const status = verdict(
+        outcomes.some((c) => c.status === "fail"),
+        outcomes.some((c) => c.status === "pending"),
+      );
+      return { target, id, status, checks: outcomes };
+    });
+  return { ...result, behaviors };
 }

@@ -23,7 +23,7 @@ import {
   commitPolicy,
   rangePolicy,
 } from "./gates.ts";
-import { createHandoff } from "./handoff.ts";
+import { briefHandoff, createHandoff } from "./handoff.ts";
 import {
   closeHealthCycle,
   getHealthStatus,
@@ -198,18 +198,18 @@ if (helpRequested) {
     emit({
       ok: true,
       usage:
-        "dn route --task SUMMARY [risk flags] [--diff-base SHA] [--area ui,tdd,debug,incident,metrics] [--language zh|en] [--production]",
+        "dn route --task SUMMARY [risk flags] [--diff-base SHA] [--area ui,tdd,debug,incident,metrics] [--language zh|en] [--production] [--brief]",
       facts:
         "--known|--unknown --reversible|--irreversible --bounded|--unbounded --contract|--no-contract --core-product|--no-core-product --guarantee|--no-guarantee",
       escalation:
         "--regression or --failed-attempts N. Reserve --direct for confirmed simple work.",
-      plan: "For formal tasks use --task-id ID and one of --plan-file PATH, --plan-sha SHA256 or --plan-set MANIFEST.json. The manifest and its files are relative to the repository root.",
+      plan: "For formal tasks use --task-id ID and one of --plan-file PATH, --plan-sha SHA256 or --plan-set MANIFEST.json. Paths are repo-relative. Optional behaviors map {id,stage,target,checks:[id,...]} to mandatory checks at that stage and target.",
       examples: [
         'dn route --task "Adjust contrast" --direct --area ui',
         "dn route --task Checkout --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main",
       ],
       receipt:
-        "Match taskRoutePersisted, taskId, routeRevision and planSha256. If unclear, run dn handoff --task T1 before retrying.",
+        "Read currentCards first. Keep cards for later stages. --brief omits model suggestions. Match taskRoutePersisted, taskId, routeRevision and planSha256. If unclear, run dn handoff --task T1 before retrying.",
     });
   if (positional[0] === "review" && positional[1] === "prior")
     emit({
@@ -224,9 +224,10 @@ if (helpRequested) {
     emit({
       ok: true,
       usage:
-        "dn handoff [--task T1] [--format json|md] [--note TEXT] [--next TEXT] [--out PATH] [--cwd DIR] [--state-dir DIR]",
+        "dn handoff [--task T1] [--brief] [--format json|md] [--note TEXT] [--next TEXT] [--out PATH] [--cwd DIR] [--state-dir DIR]",
       examples: [
         "dn handoff --task T1 --format json",
+        "dn handoff --task T1 --brief",
         "dn handoff --task T1 --format md",
       ],
       note: "Follow resume.action after verifying the original task. The next field is a manual note only.",
@@ -464,6 +465,7 @@ switch (cmd) {
       );
     }
     const allowedRouteFlags = new Set([
+      "brief",
       "cwd",
       "state-dir",
       "task",
@@ -513,6 +515,7 @@ switch (cmd) {
       }
       return typeof v === "string" ? v : undefined;
     };
+    const brief = boolFlag("brief");
     const isDirect = boolFlag("direct");
     const production = boolFlag("production");
     const language = reqVal("language")?.toLowerCase();
@@ -686,11 +689,34 @@ switch (cmd) {
       failedAttempts,
       diffBase,
     });
-    if (res.ok && routePlanSet) {
+    if (!res.ok) emit({ ...res, taskRoutePersisted: false }, 2);
+    const { recommended_roles, ...core } = res;
+    const currentCards =
+      core.class === "direct"
+        ? core.cards
+        : core.cards.filter(
+            (id) =>
+              ![
+                "prior-review",
+                "implement",
+                "review",
+                "verify",
+                "close",
+              ].includes(id),
+          );
+    const receipt = {
+      ...core,
+      currentCards,
+      ...(brief ? {} : { recommended_roles }),
+    };
+    let behaviors: ReturnType<typeof readPlanSet>["behaviors"];
+    if (routePlanSet) {
       if (res.class !== "formal" || !routeTaskId)
         emit({ ok: false, error: "plan-set-requires-formal-task-id" }, 2);
       try {
-        routePlanSha = readPlanSet(routeCwd, routePlanSet).digest;
+        const plan = readPlanSet(routeCwd, routePlanSet);
+        routePlanSha = plan.digest;
+        behaviors = plan.behaviors;
         planSource = "set:" + routePlanSet;
       } catch (error) {
         emit(
@@ -703,7 +729,7 @@ switch (cmd) {
         );
       }
     }
-    if (res.ok && routeTaskId) {
+    if (routeTaskId) {
       const factsFingerprint = JSON.stringify({
         known: isKnown ? true : isUnknown ? false : null,
         reversible: isReversible ? true : isIrreversible ? false : null,
@@ -736,7 +762,8 @@ switch (cmd) {
       }
       emit(
         {
-          ...res,
+          ...receipt,
+          behaviors,
           taskId: routeTaskId,
           taskRoutePersisted: true,
           planSource: persisted.planSource,
@@ -746,7 +773,7 @@ switch (cmd) {
         0,
       );
     }
-    emit({ ...res, taskRoutePersisted: false }, res.ok ? 0 : 2);
+    emit({ ...receipt, taskRoutePersisted: false }, 0);
   }
   case "candidate": {
     assertMaxPositional(positional, 2);
@@ -1228,7 +1255,16 @@ switch (cmd) {
     assertMaxPositional(positional, 1);
     assertAllowedFlags(
       flags,
-      new Set(["cwd", "state-dir", "format", "task", "note", "next", "out"]),
+      new Set([
+        "cwd",
+        "state-dir",
+        "format",
+        "task",
+        "note",
+        "next",
+        "out",
+        "brief",
+      ]),
     );
     const requiredOpt = (k: string): string | undefined => {
       const v = flags[k];
@@ -1251,6 +1287,9 @@ switch (cmd) {
     if (outPath !== undefined && !outPath.trim()) {
       emit({ ok: false, error: "empty-value:--out" }, 2);
     }
+    const brief = optBoolFlag(flags, "brief");
+    if (brief && (!taskId || outPath || fmtRaw !== "json"))
+      emit({ ok: false, error: "brief-requires-task-json-stdout" }, 2);
     const res = createHandoff({
       cwd: handoffCwd,
       taskId,
@@ -1263,6 +1302,7 @@ switch (cmd) {
     if (!res.ok) {
       emit(res, 1);
     }
+    if (brief) emit(briefHandoff(res.snapshot));
     if (res.format === "md" && !res.writtenTo) {
       process.stdout.write(res.markdown);
       process.exit(0);

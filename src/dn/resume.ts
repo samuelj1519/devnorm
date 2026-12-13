@@ -33,29 +33,34 @@ export interface ViewInput {
 }
 
 function workingPlan(root: string, route: Route) {
-  if (route.plan_source === "external") return "external";
-  try {
-    if (route.plan_source?.startsWith("set:"))
-      return readPlanSet(root, route.plan_source.slice(4)).digest ===
-        route.plan_sha256
-        ? "matched"
-        : "changed";
-    if (!route.plan_source?.startsWith("file:"))
-      return route.prior_review_required ? "unbound" : "not_applicable";
-    const name = route.plan_source.slice(5);
-    const file = path.resolve(root, name);
-    if (
-      !name.startsWith("../") &&
-      path.relative(root, file) === name &&
-      realpathSync(file) === file &&
-      statSync(file).isFile() &&
-      sha256File(file) === route.plan_sha256
-    )
-      return "matched";
-  } catch {
-    /* Missing or unreadable original. */
+  let behaviors: ReturnType<typeof readPlanSet>["behaviors"];
+  function status() {
+    if (route.plan_source === "external") return "external";
+    try {
+      if (route.plan_source?.startsWith("set:")) {
+        const plan = readPlanSet(root, route.plan_source.slice(4));
+        if (plan.digest !== route.plan_sha256) return "changed";
+        behaviors = plan.behaviors;
+        return "matched";
+      }
+      if (!route.plan_source?.startsWith("file:"))
+        return route.prior_review_required ? "unbound" : "not_applicable";
+      const name = route.plan_source.slice(5);
+      const file = path.resolve(root, name);
+      if (
+        !name.startsWith("../") &&
+        path.relative(root, file) === name &&
+        realpathSync(file) === file &&
+        statSync(file).isFile() &&
+        sha256File(file) === route.plan_sha256
+      )
+        return "matched";
+    } catch {
+      /* Missing or unreadable original. */
+    }
+    return "changed";
   }
-  return "changed";
+  return { planStatus: status(), behaviors };
 }
 
 function readTargets(db: Database, route: Route) {
@@ -104,7 +109,7 @@ function readTargets(db: Database, route: Route) {
   });
 }
 
-function step(action: string, role: string, instruction: string) {
+function step<A extends string>(action: A, role: string, instruction: string) {
   return { action, role, instruction };
 }
 
@@ -129,7 +134,8 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
         "SELECT 1 FROM task_scopes WHERE task_id=? AND source_ref=? AND (worktree=? OR ?=1)",
       )
       .get(taskId, sourceRef(cwd), root, Number(!!projectId));
-  const planStatus = route && scope ? workingPlan(root, route) : "unknown";
+  const { planStatus, behaviors } =
+    route && scope ? workingPlan(root, route) : { planStatus: "unknown" };
   const planVerified =
     planStatus === "matched" || planStatus === "not_applicable";
   const candidate =
@@ -287,8 +293,31 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
       "在准确基线上运行 dn gate integrate 验证组合，单独核实授权与各端回执。",
     );
   }
+  const instruction = next();
+  const cards = {
+    query_operation: ["incident"],
+    restore_ledger: ["incident"],
+    verify_registration: ["design"],
+    revise_plan: ["design"],
+    new_task: ["design"],
+    verify_plan: ["design", "prior-review"],
+    prior_review: ["prior-review", "design"],
+    implement: ["implement"],
+    pin_candidate: ["implement"],
+    review: ["review", "verify"],
+    repair:
+      priorReview?.verdict === "fail"
+        ? ["design", "prior-review"]
+        : ["debug", "verify"],
+    verify_combination: ["verify", "close"],
+    confirm_target: ["incident", "close"],
+    accounted: ["close"],
+    verify_base: ["review", "close"],
+  };
   return {
-    ...next(),
+    ...instruction,
+    currentCards: cards[instruction.action],
+    ...(behaviors && { behaviors }),
     projectId,
     taskId,
     taskRoutePersisted: readable ? !!route : null,

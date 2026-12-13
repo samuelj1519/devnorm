@@ -43,7 +43,17 @@ export interface GuardPending {
   detail: string;
 }
 
+type ExceptionCheck = {
+  file: string;
+  rule: GuardRuleId | "pending";
+  diffSha256: string;
+  status: "matched" | "diff-mismatch" | "unverified";
+  reviewRef?: { path: string; sha256: string } | null;
+};
+
 interface Assessment {
+  exceptionChecks?: ExceptionCheck[];
+  next?: string;
   verdict: "pass" | "pending" | "fail";
   pending: GuardPending[];
   violations: GuardViolation[];
@@ -1933,6 +1943,7 @@ export function evaluateTestGuard(
     if (metrics.size < 128 && source.length <= 65536) metrics.set(key, result);
     return result;
   }
+  const exceptionChecks = new Map<string, ExceptionCheck>();
   const violations: GuardViolation[] = [];
   const pending: GuardPending[] = [];
   let checkedTestFiles = 0;
@@ -1942,8 +1953,19 @@ export function evaluateTestGuard(
     checkedSourceFiles > 0 ||
     pairs.some((p) => /^src\/(?:.*\/)?test-[^/]+\.[cm]?[jt]s$/.test(p.file));
   for (const p of pairs) {
-    const approved = (rule: GuardRuleId | "pending") =>
-      approvedExceptions.get(`${rule}:${p.file}`)?.diffSha256 === p.diffSha256;
+    const approved = (rule: GuardRuleId | "pending") => {
+      const key = `${rule}:${p.file}`;
+      const entry = approvedExceptions.get(key);
+      const matched = entry?.diffSha256 === p.diffSha256;
+      exceptionChecks.set(key, {
+        file: p.file,
+        rule,
+        diffSha256: p.diffSha256,
+        status: matched ? "matched" : entry ? "diff-mismatch" : "unverified",
+        ...(entry && { reviewRef: entry.reviewRef }),
+      });
+      return matched;
+    };
     const seen = new Set<GuardRuleId>();
     const report = (rule: GuardRuleId, detail: string) => {
       if (!approved(rule) && !seen.has(rule))
@@ -2004,6 +2026,10 @@ export function evaluateTestGuard(
       );
   }
   return {
+    ...(exceptionChecks.size && {
+      exceptionChecks: [...exceptionChecks.values()],
+      next: "Check the exact diff, decision and reviewRef. Confirm runner discovery and replay the original failure plus a valid neighbor independently. A digest match alone cannot establish equivalence.",
+    }),
     verdict: violations.length ? "fail" : pending.length ? "pending" : "pass",
     violations,
     pending,

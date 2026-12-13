@@ -1534,6 +1534,7 @@ export function recordPriorReview(opts: {
           requestedRevision: opts.routeRevision,
         };
       }
+      let behaviors: ReturnType<typeof readPlanSet>["behaviors"];
       let requestedPlanSha = opts.planSha256?.trim() || null;
       if (opts.planSet || routeRow?.plan_source?.startsWith("set:")) {
         if (
@@ -1547,7 +1548,9 @@ export function recordPriorReview(opts: {
             error: "prior-review-requires-registered-plan-set",
           };
         try {
-          requestedPlanSha = readPlanSet(opts.cwd, opts.planSet).digest;
+          const plan = readPlanSet(opts.cwd, opts.planSet);
+          requestedPlanSha = plan.digest;
+          behaviors = plan.behaviors;
         } catch (error) {
           return { ok: false, error: "invalid-plan-set:" + String(error) };
         }
@@ -1603,6 +1606,7 @@ export function recordPriorReview(opts: {
       return {
         ok: true,
         priorReviewId: id,
+        ...(behaviors && { behaviors }),
         taskId,
         reviewerSession: reviewer,
         recorded: true,
