@@ -3,19 +3,45 @@ name: TLA+ Protocols
 on:
   push:
     branches: [main]
-    paths:
-      - "spec/protocols/**"
-      - "spec/generated/spec.json"
+    paths: &protocol_paths
+      - "spec/**"
+      - "spec.lock.json"
+      - "src/dn/budget.ts"
+      - "src/dn/full-check.ts"
+      - "src/dn/gates.ts"
+      - "src/dn/delivery.ts"
+      - "src/dn/tasks.ts"
+      - "src/dn/review.ts"
+      - "src/dn/state.ts"
+      - "src/dn/reconcile.ts"
+      - "src/dn/handoff.ts"
+      - "src/dn/resume.ts"
+      - "src/dn/report.ts"
+      - "src/dn/plan.ts"
+      - "src/dn/acceptance.ts"
+      - "src/dn/cli.ts"
+      - "src/kit/release*.ts"
+      - "src/shared/git.ts"
+      - "src/shared/hash.ts"
+      - "scripts/kit/cli.ts"
+      - "tests/budget-targets.test.ts"
+      - "tests/delivery-properties.test.ts"
+      - "tests/model-binding.test.ts"
+      - "tests/properties-and-diff.test.ts"
+      - "tests/task-delivery.test.ts"
+      - "tests/task-resume.test.ts"
+      - "tests/plan-set.test.ts"
+      - "tests/acceptance.test.ts"
+      - "tests/release-intent.test.ts"
+      - ".devnorm/config.json"
       - "src/spec/**"
       - "scripts/spec/**"
+      - ".bun-version"
+      - "bun.lock"
+      - "package.json"
       - ".github/workflows/protocols.yml"
   pull_request:
-    paths:
-      - "spec/protocols/**"
-      - "spec/generated/spec.json"
-      - "src/spec/**"
-      - "scripts/spec/**"
-      - ".github/workflows/protocols.yml"
+    paths: *protocol_paths
   workflow_dispatch:
 
 permissions:
@@ -45,4 +71,4 @@ jobs:
           mkdir -p "$HOME/.cache/devnorm"
           curl -fsSL -o "$HOME/.cache/devnorm/tla2tools.jar" "$TLA2TOOLS_URL"
       - name: Run TLC model checking and guard mutation checks
-        run: TLA2TOOLS="$HOME/.cache/devnorm/tla2tools.jar" bun --no-install scripts/spec/cli.ts protocols
+        run: TLA2TOOLS="$HOME/.cache/devnorm/tla2tools.jar" bun run spec:protocols

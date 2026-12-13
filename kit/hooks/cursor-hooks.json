@@ -16,6 +16,6 @@
   "hooks": {
     "preCommit": "dn gate commit",
     "prePush": "dn gate push",
-    "onStop": "dn report check"
+    "onStop": "dn hook stop"
   }
 }

@@ -57,6 +57,7 @@ private def renderGate (g : GateSpec) : String :=
   "  }"
 
 private def renderProtocol (p : ProtocolConfig) : String :=
+  let mappings := p.mutationInvariants.map fun (guard, inv) => jStr guard ++ ": " ++ jStr inv
   let consts := p.constants.map fun (k, v) =>
     "{" ++ jStr "name" ++ ": " ++ jStr k ++ ", " ++ jStr "value" ++ ": " ++ jStr v ++ "}"
   "  {\n" ++
@@ -67,6 +68,8 @@ private def renderProtocol (p : ProtocolConfig) : String :=
   "    \"constants\": " ++ jList consts ++ ",\n" ++
   "    \"invariants\": " ++ jList (p.invariants.map jStr) ++ ",\n" ++
   "    \"properties\": " ++ jList (p.properties.map jStr) ++ ",\n" ++
+  (if mappings.isEmpty then "" else
+    "    \"mutationInvariants\": {" ++ String.intercalate ", " mappings ++ "},\n") ++
   "    \"mutatedGuards\": " ++ jList (p.mutatedGuards.map jStr) ++ "\n" ++
   "  }"
 
@@ -137,6 +140,7 @@ def main (args : List String) : IO Unit := do
     "  {" ++ jStr "name" ++ ": " ++ jStr t ++ ", " ++ jStr "axioms" ++ ": " ++ jList (axs.map jStr) ++ "}"
   let routeEntries := Facts.all.map fun f => "  " ++ renderRouteEntry f
 
+  let probes := taskSamples.map fun (label, ok) => jStr label ++ ": " ++ jBool ok
   let specJson :=
     "{\n" ++
     "  \"schemaVersion\": 1,\n" ++
@@ -144,6 +148,7 @@ def main (args : List String) : IO Unit := do
     "  \"allowedAxioms\": " ++ jList (allowedAxioms.map (jStr ∘ toString)) ++ ",\n" ++
     "  \"verifiedTheorems\": [\n" ++ String.intercalate ",\n" theoremEntries ++ "\n  ],\n" ++
     "  \"routeTable\": [\n" ++ String.intercalate ",\n" routeEntries ++ "\n  ],\n" ++
+    "  \"taskSamples\": {" ++ String.intercalate ", " probes ++ "},\n" ++
     "  \"rules\": [\n" ++ String.intercalate ",\n" (allRules.map renderRule) ++ "\n  ],\n" ++
     "  \"gates\": [\n" ++ String.intercalate ",\n" (allGates.map renderGate) ++ "\n  ],\n" ++
     "  \"protocols\": [\n" ++ String.intercalate ",\n" (allProtocols.map renderProtocol) ++ "\n  ]\n" ++

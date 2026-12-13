@@ -22,15 +22,17 @@ def allRules : List Rule := [
       "DevNorm.prior_review_implies_formal"
     ] },
   { id := "prior-design-review"
-    version := 4
+    version := 5
     sectionPath := "standard/2-任务与协作流程.md"
-    zh := "实质改变核心用户流程、产品承诺、权限或信任边界、共享写入或事务顺序、数据完整性、迁移或恢复，或涉及不可逆真实副作用的变更，归入正式任务。相关实现开始前，须由非作者在新会话核对方案、架构与测试设计的准确版本；四项条件（真实任务与原则一致、假设有据且批准已取、分支含允许/拒绝/失败/恢复、关键行为有独立预期与阶段验法）同时满足后方可开工。必需证据缺失时暂停依赖实现。"
-    en := "Changes that materially alter core user journeys, product commitments, authority/trust boundaries, shared writes/transaction order, data integrity, migration/recovery, or irreversible real side effects require formal non-author prior design review in a fresh session before implementation begins. Halt dependent implementation when required design evidence is missing."
+    zh := "实质改变核心用户流程、产品承诺、权限或信任边界、共享写入或事务顺序、数据完整性、迁移或恢复，或涉及不可逆真实副作用的变更，归入正式任务。相关实现开始前，须由非作者在新会话核对方案、架构与测试设计的准确版本；四项条件（真实任务与原则一致、假设有据且批准已取、分支含允许/拒绝/失败/恢复、关键行为有独立预期与阶段验法）同时满足后方可开工。方案不变时可沿用同一任务的前审，方案变更后须重新登记并前审。必需证据缺失时暂停依赖实现。"
+    en := "Changes that materially alter core user journeys, product commitments, authority/trust boundaries, shared writes/transaction order, data integrity, migration/recovery, or irreversible real side effects require formal non-author prior design review in a fresh session before implementation begins. Reuse approval only for the unchanged plan of the same task. Register and review plan changes again. Halt dependent implementation when required design evidence is missing."
     appliesSummary := "Formal tasks triggered by coreProduct, unknown, irreversible, or guaranteeChange."
     requiredGuards := ["priorReview"]
     cards := ["design", "prior-review"]
     theorems := [
       "DevNorm.prior_review_implies_formal",
+      "DevNorm.revise_preserves_plan",
+      "DevNorm.revise_plan_requires_prior",
       "DevNorm.inv_step",
       "DevNorm.guards_necessary"
     ] },
@@ -47,33 +49,44 @@ def allRules : List Rule := [
       "DevNorm.env_failure_blocks_apply_fix"
     ] },
   { id := "formal-review-gate"
-    version := 4
+    version := 5
     sectionPath := "standard/2-任务与协作流程.md"
-    zh := "未参与实现的新会话，按评审清单核对任务单、规范、完整改动和证据，并在干净副本上亲自运行关键路径；不得把作者日志当作自己执行。复核者只写获准的报告和证据；若主审编写的代码或断言进入候选，须换另一非作者签署新候选。已知必检失败判不通过并保留其他缺项；无已知失败而缺必需证据判待验。同一候选返工到限仍不通过即停工上报。"
-    en := "A non-author reviewer in a fresh session checks the exact candidate on a clean copy and personally runs critical paths. Verdict precedence: FAIL (known mandatory failure, still listing gaps) > PENDING (no known failure, missing evidence) > PASS. If reviewer-authored code or assertions enter the candidate, hand off sign-off to another non-author."
+    zh := "未参与实现的新会话，按评审清单核对任务单、规范、完整改动和证据，并在干净副本上亲自运行关键路径；不得把作者日志当作自己执行。复核者只写获准的报告和证据。候选仍保留某人编写的代码或断言时，该人不得签署。主审参与实现后须换另一非作者签署新候选。已知必检失败判不通过并保留其他缺项；无已知失败而缺必需证据判待验。同一候选返工到限仍不通过即停工上报。"
+    en := "A non-author reviewer in a fresh session checks the exact candidate on a clean copy and personally runs critical paths. Verdict precedence: FAIL (known mandatory failure, still listing gaps) > PENDING (no known failure, missing evidence) > PASS. No retained contributor may sign. If reviewer-authored code or assertions enter the candidate, hand off sign-off to another non-author."
     appliesSummary := "All formal tasks before acceptance or target integration."
     requiredGuards := ["independentReview", "currentProof"]
     cards := ["review", "verify"]
     theorems := [
       "DevNorm.inv_step",
       "DevNorm.inv_run",
+      "DevNorm.contributor_cannot_review",
+      "DevNorm.late_contribution_invalidates_review",
+      "DevNorm.task_history_mono",
+      "DevNorm.contributor_excluded_after_trace",
       "DevNorm.reach_formal_done",
       "DevNorm.reach_rechecked_after_rework",
       "DevNorm.guards_necessary"
     ] },
   { id := "integration-trusted-full"
-    version := 4
+    version := 5
     sectionPath := "standard/2-任务与协作流程.md"
-    zh := "更新集成目标前，核对授权、目标基线、候选和项目登记的可信全量检查。合并、集成性 cherry-pick、rebase、squash 以及直接提交或推送到目标分支均适用。由可信检查服务或合入程序对固定目标基线与候选的准确组合执行全部适用测试、依赖与安全检查；目标基线或候选变化时重新验证准确组合。作者自检和任务分支快检不能替代可信全量。"
-    en := "Before updating any integration target (merge, cherry-pick, rebase, squash, or direct push), verify authority and a trusted full verification bound to the exact (target base, candidate) combination. Re-verify whenever either target base or candidate advances."
-    appliesSummary := "Any write to an integration target (`commitTarget`, `merge`, `publish`)."
-    requiredGuards := ["authorized", "trustedFull", "currentProof"]
+    zh := "更新集成目标前，核对授权、目标基线、候选和项目登记的可信全量检查。合并、集成性 cherry-pick、rebase、squash 以及直接提交或推送到目标分支均适用。逐项核对正式任务的适用前审和准确候选的独立复核。由可信检查服务或合入程序对固定目标基线与候选的准确组合执行全部适用测试、依赖与安全检查；目标基线或候选变化时重新复核并验证准确组合。作者自检和任务分支快检不能替代可信全量。"
+    en := "Before updating any integration target (merge, cherry-pick, rebase, squash, direct commit or direct push), verify authority and a trusted full verification bound to the exact (target base, candidate) combination. Check applicable prior approvals and independent reviews for every formal task. Repeat review and verification when the base or candidate advances."
+    appliesSummary := "Any write to an integration target (`commitTarget`, `pushTarget`, `merge`, `publish`)."
+    requiredGuards := ["authorized", "trustedFull", "currentProof", "priorReview", "independentReview"]
     cards := ["close"]
     theorems := [
       "DevNorm.inv_step",
       "DevNorm.auth_mono",
       "DevNorm.auth_mono_run",
       "DevNorm.reach_rechecked_after_base_advance",
+      "DevNorm.base_advance_invalidates_review",
+      "DevNorm.stale_evidence_stays_invalid",
+      "DevNorm.scan_checks_iff",
+      "DevNorm.checks_permutation",
+      "DevNorm.failed_check_blocks",
+      "DevNorm.duplicate_check_blocks",
+      "DevNorm.last_wins_counterexample",
       "DevNorm.guards_necessary"
     ] },
   { id := "production-recovery"
@@ -86,13 +99,17 @@ def allRules : List Rule := [
     cards := ["verify", "incident"]
     theorems := [
       "DevNorm.outcome_new_id_never_while_unknown",
-      "DevNorm.outcome_inv_step"
+      "DevNorm.outcome_followup_resets_verification",
+      "DevNorm.outcome_inv_step",
+      "DevNorm.outcome_inv_counterexample",
+      "DevNorm.outcome_history",
+      "DevNorm.outcome_completion_requires_confirmation"
     ] },
   { id := "git-delivery"
-    version := 3
+    version := 4
     sectionPath := "standard/2-任务与协作流程.md"
-    zh := "提交、合入、打标签、推送与安装分别按已有授权执行。任务分支提交对准确暂存版执行快检；更新集成目标前完成准确组合的可信全量；远端推送使用原子推送并在推送后从实际推送地址回读目标引用、标签对象及解引用提交 SHA。结果未知时只读回查，不盲目重发。"
-    en := "Commit, integrate, tag, push, and install require separate authorization. Task commits check exact staged trees; target updates require trusted full verification of the combined tree; remote pushes are atomic and verified via readback of main, annotated tag, and peeled commit SHA. On unknown outcome, run read-only readback—never blind resend."
+    zh := "提交、合入、打标签、推送与安装分别按已有授权执行。任务分支提交对准确暂存版执行快检；更新集成目标前完成准确组合的可信全量；远端推送使用原子推送并在推送后从实际推送地址回读目标引用、标签对象及解引用提交 SHA。预演和预演重试只读。续办须匹配原操作、模式与目标，结果未知时只读回查。写入前核对准确旧值和快进方向，不能覆盖他人更新。"
+    en := "Commit, integrate, tag, push, and install require separate authorization. Task commits check exact staged trees; target updates require trusted full verification of the combined tree; remote pushes are atomic and verified via readback of main, annotated tag, and peeled commit SHA. Preview and preview retries are read-only. Resume the original operation, mode and targets. Query unknown results without resending. Enforce exact old values and fast-forward checks at write time."
     appliesSummary := "All Git commit, merge, tag, and remote push operations."
     requiredGuards := ["authorized", "trustedFull"]
     cards := ["close"]
@@ -115,6 +132,9 @@ def allRules : List Rule := [
     ] }
 ]
 
+def targetChecks : List String :=
+  ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"]
+
 /-- Harness gate definitions compiled directly into `spec/generated/gates.json`. -/
 def allGates : List GateSpec := [
   { op := .commitTask
@@ -124,18 +144,27 @@ def allGates : List GateSpec := [
     requires := ["authorized", "remoteReadback"]
     ruleId := "git-delivery" },
   { op := .commitTarget
-    requires := ["authorized", "trustedFull(base,candidate)", "testGuard"]
+    requires := targetChecks
+    ruleId := "integration-trusted-full" },
+  { op := .pushTarget
+    requires := targetChecks ++ ["remoteReadback"]
     ruleId := "integration-trusted-full" },
   { op := .merge
-    requires := ["authorized", "priorReviewIfFormal", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"]
+    requires := targetChecks
     ruleId := "integration-trusted-full" },
   { op := .publish
-    requires := ["authorized", "signedTag", "trustedFull(base,candidate)", "atomicPush", "twoRepoReadback"]
+    requires := targetChecks ++ ["annotatedOrSignedTag", "exactOldRefs", "fastForward", "atomicPush", "twoRepoReadback"]
     ruleId := "git-delivery" },
   { op := .install
     requires := ["authorized", "verifiedArtifactHash"]
     ruleId := "git-delivery" }
 ]
+
+def releaseMutations : List (String × String) :=
+  [("noSourceLease", "PreserveForeign"), ("noKitLease", "PreserveForeign"),
+   ("kitBeforeSource", "KitFollowsSource"), ("noMode", "PreviewReadOnly"),
+   ("noTarget", "PinnedTarget"), ("noOpId", "SameOperation"),
+   ("noReadback", "ExactReceipt"), ("blindRetry", "OnlySafeRetry")]
 
 /-- The 4 pure-concurrency / lost-receipt TLA+ protocols retained alongside the Lean 4 kernel. -/
 def allProtocols : List ProtocolConfig := [
@@ -167,10 +196,15 @@ def allProtocols : List ProtocolConfig := [
       "PreserveForeign",
       "ExactReceipt",
       "KitFollowsSource",
-      "AtMostOncePerRepo"
+      "AtMostOncePerRepo",
+      "PreviewReadOnly",
+      "PinnedTarget",
+      "SameOperation",
+      "OnlySafeRetry"
     ]
     properties := ["EventuallyTerminal"]
-    mutatedGuards := ["noSourceLease", "noKitLease", "kitBeforeSource"] },
+    mutatedGuards := releaseMutations.map Prod.fst
+    mutationInvariants := releaseMutations },
   { id := "Retry"
     specFile := "spec/protocols/Retry.tla"
     cfgFile := "spec/protocols/Retry.cfg"
@@ -224,8 +258,25 @@ def allVerifiedTheorems : List String := [
   "DevNorm.reach_rechecked_after_rework",
   "DevNorm.reach_rechecked_after_base_advance",
   "DevNorm.guards_necessary",
+  "DevNorm.revise_preserves_plan",
+  "DevNorm.revise_plan_requires_prior",
+  "DevNorm.contributor_cannot_review",
+  "DevNorm.late_contribution_invalidates_review",
+  "DevNorm.task_history_mono",
+  "DevNorm.contributor_excluded_after_trace",
+  "DevNorm.base_advance_invalidates_review",
+  "DevNorm.stale_evidence_stays_invalid",
+  "DevNorm.scan_checks_iff",
+  "DevNorm.checks_permutation",
+  "DevNorm.failed_check_blocks",
+  "DevNorm.duplicate_check_blocks",
+  "DevNorm.last_wins_counterexample",
   "DevNorm.outcome_new_id_never_while_unknown",
+  "DevNorm.outcome_followup_resets_verification",
   "DevNorm.outcome_inv_step",
+  "DevNorm.outcome_inv_counterexample",
+  "DevNorm.outcome_history",
+  "DevNorm.outcome_completion_requires_confirmation",
   "DevNorm.health_inv_step",
   "DevNorm.health_prevention_guard_necessary",
   "DevNorm.method_step_decreases_measure",

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
 
 export interface ExecResult {
   code: number;
@@ -85,6 +86,7 @@ export function gitBuffer(
     input: opts.input,
     maxBuffer: 64 * 1024 * 1024,
   });
+  if (res.error) throw res.error;
   if ((res.status ?? 1) !== 0) {
     const err = res.stderr
       ? res.stderr.toString("utf8").trim()
@@ -94,6 +96,80 @@ export function gitBuffer(
     );
   }
   return res.stdout ?? Buffer.alloc(0);
+}
+
+/** Read immutable blobs in request order. No paths are sent through a line-oriented protocol. */
+export function readGitBlobs(cwd: string, oids: Iterable<string>) {
+  const blobs = new Map<string, Buffer>();
+  function read(ids: string[]) {
+    if (!ids.length) return;
+    let batch: Buffer;
+    try {
+      batch = gitBuffer(["cat-file", "--batch", "--buffer"], {
+        cwd,
+        input: Buffer.from(ids.join("\n") + "\n"),
+      });
+    } catch (error) {
+      if (
+        (error as NodeJS.ErrnoException).code !== "ENOBUFS" ||
+        ids.length === 1
+      )
+        throw error;
+      const mid = Math.floor(ids.length / 2);
+      read(ids.slice(0, mid));
+      read(ids.slice(mid));
+      return;
+    }
+    let offset = 0;
+    for (const id of ids) {
+      const end = batch.indexOf(10, offset);
+      const [sha, type, rawSize] = batch
+        .toString("ascii", offset, end)
+        .split(" ");
+      const size = Number(rawSize);
+      const start = end + 1;
+      if (
+        end < offset ||
+        sha !== id ||
+        type !== "blob" ||
+        !Number.isSafeInteger(size) ||
+        size < 0 ||
+        batch[start + size] !== 10
+      )
+        throw new Error("Invalid Git blob response for " + id);
+      blobs.set(id, batch.subarray(start, start + size));
+      offset = start + size + 1;
+    }
+    if (offset !== batch.length)
+      throw new Error("Unexpected extra Git blob data");
+  }
+  read([...new Set(oids)]);
+  return blobs;
+}
+
+/** One record per detected rename, but both paths contribute policy facts. */
+export function diffScope(cwd: string, base: string) {
+  const diff = git(
+    ["diff", "--no-relative", "--name-status", "-M", "-z", base, "--"],
+    { cwd },
+  );
+  const fields = diff.stdout.split("\0");
+  const files = new Set<string>();
+  let count = 0;
+  for (let i = 0; i < fields.length - 1;) {
+    const status = fields[i++]!;
+    const paths = /^[RC]/.test(status) ? 2 : 1;
+    for (let n = 0; n < paths; n++) {
+      const file = fields[i++];
+      if (!file)
+        return { ok: false as const, error: "Incomplete Git path record" };
+      files.add(file);
+    }
+    count++;
+  }
+  return diff.code === 0
+    ? { ok: true as const, files, count }
+    : { ok: false as const, error: diff.stderr.trim() };
 }
 
 export function getHeadCommit(cwd: string): string {
@@ -126,4 +202,66 @@ export function getStagedTree(cwd: string): string {
 
 export function isCleanWorkingTree(cwd: string): boolean {
   return gitOrThrow(["status", "--porcelain"], { cwd }).trim() === "";
+}
+
+/**
+ * Resolve the canonical Git worktree root for `cwd` (or `null` if outside a Git repo).
+ */
+export function resolveGitRepoRoot(cwd: string): string | null {
+  const r = git(["rev-parse", "--show-toplevel"], { cwd });
+  if (r.code !== 0) return null;
+  const raw = r.stdout.trim();
+  if (!raw) return null;
+  try {
+    return realpathSync(raw);
+  } catch {
+    return path.resolve(raw);
+  }
+}
+
+/**
+ * Resolve the actual push URL for a Git remote (honoring `remote.<name>.pushurl`).
+ * Fails closed when multiple push URLs are configured so readback cannot silently
+ * confirm only one destination or read from a separate fetch URL.
+ */
+export function resolvePushRemoteUrl(
+  cwd: string,
+  remote: string,
+):
+  | { ok: true; url: string }
+  | { ok: false; error: string; urls?: string[] | undefined } {
+  const res = git(["remote", "get-url", "--push", "--all", remote], { cwd });
+  if (res.code !== 0) {
+    if (
+      remote.includes("://") ||
+      remote.startsWith("/") ||
+      remote.startsWith(".") ||
+      remote.includes(":")
+    ) {
+      return { ok: true, url: remote };
+    }
+    return {
+      ok: false,
+      error: res.stderr.trim() || `remote-not-found:${remote}`,
+    };
+  }
+  const urls = [
+    ...new Set(
+      res.stdout
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (urls.length === 0) {
+    return { ok: false, error: `empty-push-url:${remote}` };
+  }
+  if (urls.length > 1) {
+    return {
+      ok: false,
+      error: "multiple-push-urls-unsupported",
+      urls,
+    };
+  }
+  return { ok: true, url: urls[0]! };
 }

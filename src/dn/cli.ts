@@ -1,7 +1,12 @@
 #!/usr/bin/env bun
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { version as sourceVersion } from "../../package.json";
+import capabilities from "./capabilities.json";
 import specIr from "../../spec/generated/spec.json";
 import { runGitTestGuard } from "../guard/test-guard.ts";
+import { sha256File } from "../shared/hash.ts";
 import { auditProject } from "./audit.ts";
 import {
   checkBudget,
@@ -15,7 +20,8 @@ import {
   gateCommit,
   gateIntegrate,
   gatePush,
-  loadProjectConfig,
+  commitPolicy,
+  rangePolicy,
 } from "./gates.ts";
 import { createHandoff } from "./handoff.ts";
 import {
@@ -28,48 +34,135 @@ import {
   runHealthChecks,
 } from "./health.ts";
 import { initProjectHarness } from "./init.ts";
-import { checkDeliveryReport } from "./report.ts";
+import { parseUniqueJson, readPlanSet } from "./plan.ts";
+import { reconcile, reconcileBatch } from "./reconcile.ts";
+import { checkDeliveryReport, reportHelp } from "./report.ts";
 import {
   handoffReview,
+  confirmRemoval,
   openReview,
   pinCandidate,
+  recordPriorReview,
+  recordTaskRoute,
   signReview,
 } from "./review.ts";
-import { evaluateRoute } from "./route.ts";
+import { evaluateRouteStrict } from "./route.ts";
 import { openStateDb } from "./state.ts";
+import { resolveGitRepoRoot } from "../shared/git.ts";
 
-const VERSION = "1.4.0";
+declare const __DEVNORM_VERSION__: string | undefined;
+declare const __DEVNORM_BUILD__: Record<string, unknown> | undefined;
+const VERSION =
+  typeof __DEVNORM_VERSION__ !== "undefined"
+    ? __DEVNORM_VERSION__
+    : sourceVersion;
+
+const DN_TOP_USAGE =
+  "usage: dn <init|audit|route|explain|candidate|review|guard|gate|budget|handoff|health|report|hook|capabilities> [--help] [--version]";
 
 function parseFlags(args: string[]): {
   positional: string[];
   flags: Record<string, string | boolean>;
+  unknownShortFlag?: string | undefined;
+  helpRequested: boolean;
 } {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
+  let unknownShortFlag: string | undefined;
+  let helpRequested = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
+    if (a === "--help" || a === "-h") {
+      helpRequested = true;
+      continue;
+    }
     if (a.startsWith("--")) {
-      const key = a.slice(2);
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[key] = next;
-        i++;
+      const eqIdx = a.indexOf("=");
+      const key = a.slice(2, eqIdx < 0 ? undefined : eqIdx);
+      if (Object.hasOwn(flags, key))
+        emit({ ok: false, error: "duplicate-flag:--" + key }, 2);
+      if (eqIdx >= 0) {
+        flags[key] = a.slice(eqIdx + 1);
       } else {
-        flags[key] = true;
+        const next = args[i + 1];
+        if (
+          next !== undefined &&
+          (!next.startsWith("-") || (key === "file" && next === "-"))
+        ) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
       }
+    } else if (a.startsWith("-") && a.length > 1) {
+      unknownShortFlag = unknownShortFlag ?? a;
     } else {
       positional.push(a);
     }
   }
-  return { positional, flags };
+  return { positional, flags, unknownShortFlag, helpRequested };
 }
 
-function strFlag(
+function assertAllowedFlags(
+  flags: Record<string, string | boolean>,
+  allowed: ReadonlySet<string>,
+): void {
+  for (const key of Object.keys(flags)) {
+    if (!allowed.has(key)) {
+      emit({ ok: false, error: `unknown-flag:--${key}` }, 2);
+    }
+  }
+}
+
+function assertMaxPositional(positional: string[], max: number): void {
+  if (positional.length > max) {
+    emit(
+      { ok: false, error: `unexpected-positional-arg:${positional[max]}` },
+      2,
+    );
+  }
+}
+
+function optStrFlag(
   flags: Record<string, string | boolean>,
   key: string,
 ): string | undefined {
   const v = flags[key];
-  return typeof v === "string" ? v : undefined;
+  if (v === undefined) return undefined;
+  if (typeof v !== "string") {
+    emit({ ok: false, error: `missing-value:--${key}` }, 2);
+  }
+  if (!v.trim()) {
+    emit({ ok: false, error: `empty-value:--${key}` }, 2);
+  }
+  return v;
+}
+
+function optBoolFlag(
+  flags: Record<string, string | boolean>,
+  key: string,
+): boolean {
+  const v = flags[key];
+  if (v === undefined) return false;
+  if (v !== true) {
+    emit({ ok: false, error: `invalid-flag:--${key}-takes-no-value` }, 2);
+  }
+  return true;
+}
+
+function optNumFlag(
+  flags: Record<string, string | boolean>,
+  key: string,
+  fallback: number,
+): number {
+  const raw = optStrFlag(flags, key);
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    emit({ ok: false, error: `invalid-number:--${key}` }, 2);
+  }
+  return n;
 }
 
 function emit(obj: unknown, exitCode?: number): never {
@@ -81,18 +174,168 @@ function emit(obj: unknown, exitCode?: number): never {
   process.exit(exitCode ?? (ok ? 0 : 1));
 }
 
-const { positional, flags } = parseFlags(process.argv.slice(2));
-const cwd = strFlag(flags, "cwd") ?? process.cwd();
-const stateDir = strFlag(flags, "state-dir");
-
-if (flags.version || positional[0] === "--version") {
+process.on("uncaughtException", (e) =>
+  emit({ ok: false, error: e.message }, 1),
+);
+const { positional, flags, unknownShortFlag, helpRequested } = parseFlags(
+  process.argv.slice(2),
+);
+if (helpRequested) {
+  if (positional[0] === "budget")
+    emit({
+      ok: true,
+      usage: "dn budget <init|topup|grant|reserve|settle|check> --task ID",
+      examples: [
+        "dn budget init --task T1 --cap 2",
+        "dn budget grant --task T1 --target linux --cause build --id G1",
+        "dn budget reserve --task T1 --target linux --cause build --op O1",
+        "dn budget check --task T1 --target linux",
+        "dn budget settle --task T1 --target linux --cause build --status closed",
+      ],
+      note: "Use one stable target per operation. Only reserved=true allows dispatch. No target means unscoped work only. Unknown result: keep the reservation and query the original ID.",
+    });
+  if (positional[0] === "route")
+    emit({
+      ok: true,
+      usage:
+        "dn route --task SUMMARY [risk flags] [--diff-base SHA] [--area ui,tdd,debug,incident,metrics] [--language zh|en] [--production]",
+      facts:
+        "--known|--unknown --reversible|--irreversible --bounded|--unbounded --contract|--no-contract --core-product|--no-core-product --guarantee|--no-guarantee",
+      escalation:
+        "--regression or --failed-attempts N. Reserve --direct for confirmed simple work.",
+      plan: "For formal tasks use --task-id ID and one of --plan-file PATH, --plan-sha SHA256 or --plan-set MANIFEST.json. The manifest and its files are relative to the repository root.",
+      examples: [
+        'dn route --task "Adjust contrast" --direct --area ui',
+        "dn route --task Checkout --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main",
+      ],
+      receipt:
+        "Match taskRoutePersisted, taskId, routeRevision and planSha256. If unclear, run dn handoff --task T1 before retrying.",
+    });
+  if (positional[0] === "review" && positional[1] === "prior")
+    emit({
+      ok: true,
+      usage:
+        "dn review prior --task ID --author A --reviewer D [--plan-file PATH | --plan-sha SHA256 | --plan-set MANIFEST.json] [--revision N] --verdict PASS|FAIL",
+      note: "For a plan set, repeat the registered --plan-set path and review every listed file. Re-register any changed input before review.",
+    });
+  if (positional[0] === "report")
+    emit(reportHelp(optStrFlag(flags, "cwd") ?? process.cwd()));
+  if (positional[0] === "handoff")
+    emit({
+      ok: true,
+      usage:
+        "dn handoff [--task T1] [--format json|md] [--note TEXT] [--next TEXT] [--out PATH] [--cwd DIR] [--state-dir DIR]",
+      examples: [
+        "dn handoff --task T1 --format json",
+        "dn handoff --task T1 --format md",
+      ],
+      note: "Follow resume.action after verifying the original task. The next field is a manual note only.",
+    });
+  emit(
+    {
+      ok: true,
+      usage: DN_TOP_USAGE,
+      version: VERSION,
+      examples: [
+        "capabilities --json [--expect /trusted/skill/capabilities.json]",
+        "init --project-id demo --state-dir DIR --target-branch main --quick CMD --full CMD",
+        "route --task SUMMARY --core-product --task-id T1 --plan-file plan.md [--target-ref refs/heads/main] [--remote origin]",
+        "review prior --task T1 --author A --reviewer D --plan-file plan.md --revision 1 --verdict PASS",
+        "candidate pin --author A --task T1",
+        "review open --candidate CID --reviewer R --base SHA",
+        "review sign --review RID --reviewer R --verdict PASS|FAIL|PENDING [--gaps LIST] [--resolutions JSON]",
+        "review handoff --review RID --preserve-fail [--paths FILES]",
+        "review clearance --task T1 --candidate CID --contributor A --reviewer R --evidence TEXT",
+        "gate integrate --task T1 --base SHA",
+        "gate push --remote origin --readback-ref refs/heads/main --expected-sha SHA",
+        "review reconcile --task T1 --candidate CID --landed SHA [--base SHA] [--target-ref refs/heads/main] [--remote origin] [--cancel --reviewer R --evidence TEXT]",
+        "review reconcile --batch pairs.json --landed SHA [--target-ref refs/heads/main] [--remote origin]",
+        "handoff --task T1 --format json|md",
+        "report check --task T1 --base SHA --file report.json [--require-pass]",
+      ],
+    },
+    0,
+  );
+}
+if (unknownShortFlag) {
+  emit({ ok: false, error: `unknown-flag:${unknownShortFlag}` }, 2);
+}
+if (flags.version !== undefined || positional[0] === "--version") {
+  if (flags.version !== undefined && flags.version !== true) {
+    emit({ ok: false, error: "invalid-flag:--version-takes-no-value" }, 2);
+  }
   emit({ ok: true, version: VERSION });
 }
+const cwd = optStrFlag(flags, "cwd") ?? process.cwd();
+const stateDir = optStrFlag(flags, "state-dir");
 
 const [cmd, sub] = positional;
 
 switch (cmd) {
+  case "capabilities": {
+    assertMaxPositional(positional, 1);
+    assertAllowedFlags(flags, new Set(["json", "expect"]));
+    optBoolFlag(flags, "json");
+    const expected = optStrFlag(flags, "expect");
+    const actual = {
+      ...capabilities,
+      version: VERSION,
+      ...(typeof __DEVNORM_BUILD__ === "undefined"
+        ? {
+            buildKind: "source",
+            sourceCommit: null,
+            sourceTree: null,
+            dirty: null,
+            dnBinarySha256: null,
+          }
+        : {
+            ...__DEVNORM_BUILD__,
+            dnBinarySha256: sha256File(import.meta.path),
+          }),
+    };
+    if (expected) {
+      const nextAction =
+        "Stop writes. Restore the complete trusted skill and its bin/dn. Keep the original ledger.";
+      let manifest: unknown;
+      try {
+        manifest = JSON.parse(readFileSync(expected, "utf8"));
+      } catch {
+        emit(
+          { ok: false, error: "invalid-capability-manifest", nextAction },
+          2,
+        );
+      }
+      if (!isDeepStrictEqual(actual, manifest)) {
+        emit({ ok: false, error: "capability-mismatch", nextAction }, 1);
+      }
+    }
+    emit({ ok: true, ...actual });
+  }
   case "init": {
+    assertMaxPositional(positional, 1);
+    assertAllowedFlags(
+      flags,
+      new Set([
+        "cwd",
+        "commit",
+        "project-id",
+        "state-dir",
+        "fix",
+        "quick",
+        "full",
+        "allow",
+        "target-branch",
+        "role-design",
+        "role-implement",
+        "role-review",
+        "role-research",
+        "dn-bin",
+        "no-hooks",
+        "update-config",
+        "force-hooks",
+        "force",
+      ]),
+    );
     const roleFlag = (k: string): string | undefined => {
       const v = flags[k];
       if (v === true) return "";
@@ -105,18 +348,34 @@ switch (cmd) {
       research: roleFlag("role-research"),
     };
     const hasRoles = Object.values(roles).some((v) => v !== undefined);
+    const targetBranchRaw = optStrFlag(flags, "target-branch");
+    let targetBranches: string[] | undefined;
+    if (targetBranchRaw !== undefined) {
+      targetBranches = targetBranchRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (targetBranches.length === 0) {
+        emit({ ok: false, error: "invalid-flag:--target-branch-empty" }, 2);
+      }
+    }
     emit(
       initProjectHarness({
         cwd,
-        commitCmd: strFlag(flags, "commit"),
-        fixCmd: strFlag(flags, "fix"),
-        quickCmd: strFlag(flags, "quick"),
-        fullCmd: strFlag(flags, "full"),
-        allowFile: strFlag(flags, "allow"),
+        projectId: optStrFlag(flags, "project-id"),
+        stateDir,
+        commitCmd: optStrFlag(flags, "commit"),
+        fixCmd: optStrFlag(flags, "fix"),
+        quickCmd: optStrFlag(flags, "quick"),
+        fullCmd: optStrFlag(flags, "full"),
+        allowFile: optStrFlag(flags, "allow"),
+        targetBranches,
         roles: hasRoles ? roles : undefined,
-        dnBin: strFlag(flags, "dn-bin"),
-        installHooks: !Boolean(flags["no-hooks"]),
-        force: Boolean(flags.force),
+        dnBin: optStrFlag(flags, "dn-bin"),
+        installHooks: !optBoolFlag(flags, "no-hooks"),
+        updateConfig: optBoolFlag(flags, "update-config"),
+        forceHooks: optBoolFlag(flags, "force-hooks"),
+        force: optBoolFlag(flags, "force"),
       }),
     );
   }
@@ -198,25 +457,309 @@ switch (cmd) {
     emit(res.report, 0);
   }
   case "route": {
-    const res = evaluateRoute({
-      cwd,
-      task: strFlag(flags, "task") ?? "",
-      known: flags.unknown ? false : true,
-      reversible: flags.irreversible ? false : true,
-      bounded: flags.unbounded ? false : true,
-      contractChange: Boolean(flags.contract),
-      coreProduct: Boolean(flags["core-product"]),
-      guaranteeChange: Boolean(flags.guarantee),
-      diffBase: strFlag(flags, "diff-base"),
+    if (positional.length > 1) {
+      emit(
+        { ok: false, error: `unexpected-positional-arg:${positional[1]}` },
+        2,
+      );
+    }
+    const allowedRouteFlags = new Set([
+      "cwd",
+      "state-dir",
+      "task",
+      "task-id",
+      "target-ref",
+      "remote",
+      "diff-base",
+      "area",
+      "language",
+      "production",
+      "direct",
+      "known",
+      "unknown",
+      "reversible",
+      "irreversible",
+      "bounded",
+      "unbounded",
+      "contract",
+      "no-contract",
+      "core-product",
+      "no-core-product",
+      "guarantee",
+      "no-guarantee",
+      "regression",
+      "failed-attempts",
+      "plan-file",
+      "plan-sha",
+      "plan-set",
+    ]);
+    for (const key of Object.keys(flags)) {
+      if (!allowedRouteFlags.has(key)) {
+        emit({ ok: false, error: `unknown-flag:--${key}` }, 2);
+      }
+    }
+    const boolFlag = (k: string): boolean => {
+      const v = flags[k];
+      if (v === undefined) return false;
+      if (v !== true) {
+        emit({ ok: false, error: `invalid-flag:--${k}-takes-no-value` }, 2);
+      }
+      return true;
+    };
+    const reqVal = (k: string): string | undefined => {
+      const v = flags[k];
+      if (v === true) {
+        emit({ ok: false, error: `missing-value:--${k}` }, 2);
+      }
+      return typeof v === "string" ? v : undefined;
+    };
+    const isDirect = boolFlag("direct");
+    const production = boolFlag("production");
+    const language = reqVal("language")?.toLowerCase();
+    const areas = reqVal("area")?.split(",");
+    if (language !== undefined && !/^[a-z]{2}$/.test(language))
+      emit({ ok: false, error: "invalid-language: use a two-letter code" }, 2);
+    if (
+      areas?.some(
+        (a) => !["ui", "debug", "tdd", "incident", "metrics"].includes(a),
+      )
+    )
+      emit(
+        { ok: false, error: "invalid-area: use ui,debug,tdd,incident,metrics" },
+        2,
+      );
+    const isKnown = boolFlag("known");
+    const isUnknown = boolFlag("unknown");
+    const isReversible = boolFlag("reversible");
+    const isIrreversible = boolFlag("irreversible");
+    const isBounded = boolFlag("bounded");
+    const isUnbounded = boolFlag("unbounded");
+    const isContract = boolFlag("contract");
+    const isNoContract = boolFlag("no-contract");
+    const isCoreProduct = boolFlag("core-product");
+    const isNoCoreProduct = boolFlag("no-core-product");
+    const isGuarantee = boolFlag("guarantee");
+    const isNoGuarantee = boolFlag("no-guarantee");
+    const isRegression = boolFlag("regression");
+
+    if (isKnown && isUnknown)
+      emit({ ok: false, error: "conflicting-flags:--known/--unknown" }, 2);
+    if (isReversible && isIrreversible)
+      emit(
+        { ok: false, error: "conflicting-flags:--reversible/--irreversible" },
+        2,
+      );
+    if (isBounded && isUnbounded)
+      emit({ ok: false, error: "conflicting-flags:--bounded/--unbounded" }, 2);
+    if (isContract && isNoContract)
+      emit(
+        { ok: false, error: "conflicting-flags:--contract/--no-contract" },
+        2,
+      );
+    if (isCoreProduct && isNoCoreProduct)
+      emit(
+        {
+          ok: false,
+          error: "conflicting-flags:--core-product/--no-core-product",
+        },
+        2,
+      );
+    if (isGuarantee && isNoGuarantee)
+      emit(
+        { ok: false, error: "conflicting-flags:--guarantee/--no-guarantee" },
+        2,
+      );
+    if (
+      isDirect &&
+      (production ||
+        isUnknown ||
+        isIrreversible ||
+        isUnbounded ||
+        isContract ||
+        isCoreProduct ||
+        isGuarantee)
+    ) {
+      emit(
+        {
+          ok: false,
+          error: "conflicting-flags:--direct-cannot-combine-with-risk-flags",
+        },
+        2,
+      );
+    }
+
+    const failedAttemptsRaw = reqVal("failed-attempts");
+    let failedAttempts: number | undefined;
+    if (failedAttemptsRaw !== undefined) {
+      const n = Number(failedAttemptsRaw);
+      if (!failedAttemptsRaw.trim() || !Number.isInteger(n) || n < 0) {
+        emit(
+          {
+            ok: false,
+            error: "invalid-failed-attempts: non-negative integer >= 0",
+          },
+          2,
+        );
+      }
+      failedAttempts = n;
+    }
+
+    const routeCwd = reqVal("cwd") ?? cwd;
+    const task = reqVal("task") ?? "";
+    const routeTaskId = optStrFlag(flags, "task-id");
+    const routeStateDir = optStrFlag(flags, "state-dir");
+    const diffBase = reqVal("diff-base");
+    const routePlanFile = optStrFlag(flags, "plan-file");
+    const routePlanShaArg = optStrFlag(flags, "plan-sha");
+    const routePlanSet = optStrFlag(flags, "plan-set");
+    let routePlanSha: string | undefined = routePlanShaArg?.trim() || undefined;
+    let planSource: string | undefined;
+    if (
+      (routePlanShaArg && !/^[0-9a-f]{64}$/.test(routePlanShaArg)) ||
+      [routePlanFile, routePlanShaArg, routePlanSet].filter(Boolean).length > 1
+    )
+      emit({ ok: false, error: "invalid-plan-sha-or-duplicate-plan" }, 2);
+    if (routePlanFile) {
+      const resolvedPlan = path.resolve(routeCwd, routePlanFile);
+      if (!existsSync(resolvedPlan)) {
+        emit(
+          {
+            ok: false,
+            error: `plan-file-not-found:${routePlanFile}`,
+            taskRoutePersisted: false,
+            nextAction:
+              "Check dn handoff --task <ID> in the original project. Restore the exact plan. Resume any matching registration before retrying.",
+          },
+          2,
+        );
+      }
+      const root = resolveGitRepoRoot(routeCwd) ?? path.resolve(routeCwd);
+      const physical = realpathSync(resolvedPlan);
+      const name = path.relative(root, physical);
+      // Git returns a physical root, even when --cwd uses a checkout alias.
+      // Only the root may have an alias. Every path below it must match.
+      const prefix = path.relative(root, realpathSync(routeCwd));
+      const alias = path.resolve(
+        routeCwd,
+        ...prefix
+          .split(path.sep)
+          .filter(Boolean)
+          .map(() => ".."),
+      );
+      const fromAlias =
+        path.relative(alias, path.resolve(routeCwd)) === prefix &&
+        realpathSync(alias) === root &&
+        path.relative(alias, resolvedPlan) === name;
+      if (
+        !name ||
+        name === ".." ||
+        name.startsWith("../") ||
+        path.isAbsolute(name) ||
+        (physical !== resolvedPlan && !fromAlias) ||
+        !statSync(physical).isFile()
+      )
+        emit(
+          {
+            ok: false,
+            error:
+              "plan-file-must-be-in-repo: supply --plan-sha for external plans",
+          },
+          2,
+        );
+      planSource = "file:" + name;
+      routePlanSha = sha256File(physical);
+    }
+    const res = evaluateRouteStrict({
+      cwd: routeCwd,
+      task,
+      areas,
+      language,
+      production,
+      known: isKnown ? true : isUnknown ? false : undefined,
+      reversible: isReversible ? true : isIrreversible ? false : undefined,
+      bounded: isBounded ? true : isUnbounded ? false : undefined,
+      contractChange: isContract ? true : isNoContract ? false : undefined,
+      coreProduct: isCoreProduct ? true : isNoCoreProduct ? false : undefined,
+      guaranteeChange: isGuarantee ? true : isNoGuarantee ? false : undefined,
+      direct: isDirect,
+      regression: isRegression,
+      failedAttempts,
+      diffBase,
     });
-    emit(res);
+    if (res.ok && routePlanSet) {
+      if (res.class !== "formal" || !routeTaskId)
+        emit({ ok: false, error: "plan-set-requires-formal-task-id" }, 2);
+      try {
+        routePlanSha = readPlanSet(routeCwd, routePlanSet).digest;
+        planSource = "set:" + routePlanSet;
+      } catch (error) {
+        emit(
+          {
+            ok: false,
+            error: "invalid-plan-set:" + String(error),
+            taskRoutePersisted: false,
+          },
+          2,
+        );
+      }
+    }
+    if (res.ok && routeTaskId) {
+      const factsFingerprint = JSON.stringify({
+        known: isKnown ? true : isUnknown ? false : null,
+        reversible: isReversible ? true : isIrreversible ? false : null,
+        bounded: isBounded ? true : isUnbounded ? false : null,
+        contract: isContract ? true : isNoContract ? false : null,
+        coreProduct: isCoreProduct ? true : isNoCoreProduct ? false : null,
+        guarantee: isGuarantee ? true : isNoGuarantee ? false : null,
+        direct: isDirect,
+        regression: isRegression,
+        failedAttempts: failedAttempts ?? null,
+        ...(production && { production }),
+      });
+      const persisted = recordTaskRoute({
+        cwd: routeCwd,
+        taskId: routeTaskId,
+        tier: res.class,
+        priorReviewRequired: res.prior_review,
+        reviewRequired: res.class === "formal",
+        requirePlanBinding: res.prior_review,
+        summary: task || undefined,
+        planSha256: routePlanSha,
+        planSource,
+        targetRef: reqVal("target-ref"),
+        remote: reqVal("remote"),
+        factsFingerprint,
+        stateDir: routeStateDir,
+      });
+      if (!persisted.ok) {
+        emit(persisted, 1);
+      }
+      emit(
+        {
+          ...res,
+          taskId: routeTaskId,
+          taskRoutePersisted: true,
+          planSource: persisted.planSource,
+          routeRevision: persisted.routeRevision,
+          planSha256: persisted.planSha256 ?? null,
+        },
+        0,
+      );
+    }
+    emit({ ...res, taskRoutePersisted: false }, res.ok ? 0 : 2);
   }
   case "candidate": {
+    assertMaxPositional(positional, 2);
     if (sub === "pin") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "author", "task"]),
+      );
       emit(
         pinCandidate({
           cwd,
-          authorSession: strFlag(flags, "author") ?? "",
+          authorSession: optStrFlag(flags, "author") ?? "",
+          taskId: optStrFlag(flags, "task"),
           stateDir,
         }),
       );
@@ -224,34 +767,148 @@ switch (cmd) {
     emit({ ok: false, error: "usage: dn candidate pin --author <session>" }, 2);
   }
   case "review": {
+    assertMaxPositional(positional, 2);
+    if (sub === "clearance") {
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "state-dir",
+          "task",
+          "candidate",
+          "contributor",
+          "reviewer",
+          "evidence",
+        ]),
+      );
+      const value = (key: string) => optStrFlag(flags, key)?.trim() ?? "";
+      emit(
+        confirmRemoval({
+          cwd,
+          stateDir,
+          taskId: value("task"),
+          candidateId: value("candidate"),
+          contributor: value("contributor"),
+          reviewer: value("reviewer"),
+          evidence: value("evidence"),
+        }),
+      );
+    }
+    if (sub === "reconcile") {
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "state-dir",
+          "task",
+          "candidate",
+          "batch",
+          "target-ref",
+          "remote",
+          "landed",
+          "base",
+          "cancel",
+          "reviewer",
+          "evidence",
+        ]),
+      );
+      const value = (name: string) => optStrFlag(flags, name);
+      const batch = value("batch");
+      if (batch) {
+        if (
+          ["task", "candidate", "base", "cancel", "reviewer", "evidence"].some(
+            (k) => Object.hasOwn(flags, k),
+          )
+        )
+          emit({ ok: false, error: "conflicting-batch-options" }, 2);
+        emit(
+          reconcileBatch(
+            {
+              cwd,
+              stateDir,
+              landed: value("landed") ?? "",
+              targetRef: value("target-ref"),
+              remote: value("remote"),
+            },
+            parseUniqueJson(readFileSync(batch, "utf8")),
+          ),
+        );
+      }
+      emit(
+        reconcile({
+          cwd,
+          stateDir,
+          taskId: value("task") ?? "",
+          candidateId: value("candidate") ?? "",
+          targetRef: value("target-ref"),
+          remote: value("remote"),
+          landed: value("landed") ?? "",
+          base: value("base"),
+          cancel: optBoolFlag(flags, "cancel"),
+          reviewer: value("reviewer"),
+          evidence: value("evidence"),
+        }),
+      );
+    }
     if (sub === "open") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "candidate", "reviewer", "base", "task"]),
+      );
       emit(
         openReview({
           cwd,
-          candidateId: strFlag(flags, "candidate") ?? "",
-          reviewerSession: strFlag(flags, "reviewer") ?? "",
-          baseSha: strFlag(flags, "base"),
+          candidateId: optStrFlag(flags, "candidate") ?? "",
+          reviewerSession: optStrFlag(flags, "reviewer") ?? "",
+          baseSha: optStrFlag(flags, "base"),
+          taskId: optStrFlag(flags, "task"),
           stateDir,
         }),
       );
     }
     if (sub === "handoff") {
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "state-dir",
+          "review",
+          "reason",
+          "preserve-fail",
+          "paths",
+        ]),
+      );
       emit(
         handoffReview({
           cwd,
-          reviewId: strFlag(flags, "review") ?? "",
+          reviewId: optStrFlag(flags, "review") ?? "",
           reason:
-            strFlag(flags, "reason") ?? "reviewer-edits-entered-candidate",
+            optStrFlag(flags, "reason") ?? "reviewer-edits-entered-candidate",
+          preserveFail: optBoolFlag(flags, "preserve-fail"),
+          paths: optStrFlag(flags, "paths")?.split(","),
           stateDir,
         }),
       );
     }
     if (sub === "sign") {
-      const verdict = (strFlag(flags, "verdict") ?? "").toUpperCase();
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "state-dir",
+          "review",
+          "reviewer",
+          "verdict",
+          "gaps",
+          "reviewer-authored-code",
+          "resolutions",
+        ]),
+      );
+      const verdict = (optStrFlag(flags, "verdict") ?? "").toUpperCase();
       if (verdict !== "PASS" && verdict !== "FAIL" && verdict !== "PENDING") {
         emit({ ok: false, error: "invalid-verdict: use PASS|FAIL|PENDING" }, 2);
       }
-      const gapsRaw = strFlag(flags, "gaps");
+      const gapsRaw = optStrFlag(flags, "gaps");
       const gaps = gapsRaw
         ? gapsRaw
             .split(",")
@@ -261,27 +918,95 @@ switch (cmd) {
       emit(
         signReview({
           cwd,
-          reviewId: strFlag(flags, "review") ?? "",
-          reviewerSession: strFlag(flags, "reviewer") ?? "",
+          reviewId: optStrFlag(flags, "review") ?? "",
+          reviewerSession: optStrFlag(flags, "reviewer") ?? "",
           verdict,
           gaps,
-          reviewerAuthoredCode: Boolean(flags["reviewer-authored-code"]),
+          resolutions: flags.resolutions
+            ? JSON.parse(optStrFlag(flags, "resolutions") ?? "")
+            : undefined,
+          reviewerAuthoredCode: optBoolFlag(flags, "reviewer-authored-code"),
           stateDir,
         }),
       );
     }
-    emit({ ok: false, error: "usage: dn review <open|handoff|sign>" }, 2);
+    if (sub === "prior") {
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "state-dir",
+          "task",
+          "reviewer",
+          "author",
+          "verdict",
+          "detail",
+          "plan-file",
+          "plan-sha",
+          "plan-set",
+          "revision",
+        ]),
+      );
+      const verdict = (optStrFlag(flags, "verdict") ?? "").toUpperCase();
+      if (verdict !== "PASS" && verdict !== "FAIL") {
+        emit({ ok: false, error: "invalid-verdict: use PASS|FAIL" }, 2);
+      }
+      const planFile = optStrFlag(flags, "plan-file");
+      const planSet = optStrFlag(flags, "plan-set");
+      let planSha256 = optStrFlag(flags, "plan-sha")?.trim() || undefined;
+      if ([planFile, planSha256, planSet].filter(Boolean).length > 1)
+        emit({ ok: false, error: "invalid-plan-sha-or-duplicate-plan" }, 2);
+      if (planFile) {
+        const resolvedPlan = path.resolve(cwd, planFile);
+        if (!existsSync(resolvedPlan)) {
+          emit({ ok: false, error: `plan-file-not-found:${planFile}` }, 2);
+        }
+        planSha256 = sha256File(resolvedPlan);
+      }
+      const revRaw = optStrFlag(flags, "revision");
+      let routeRevision: number | undefined;
+      if (revRaw !== undefined) {
+        const n = Number(revRaw);
+        if (!revRaw.trim() || !Number.isInteger(n) || n < 1) {
+          emit({ ok: false, error: "invalid-revision: integer >= 1" }, 2);
+        }
+        routeRevision = n;
+      }
+      emit(
+        recordPriorReview({
+          cwd,
+          taskId: optStrFlag(flags, "task") ?? "",
+          reviewerSession: optStrFlag(flags, "reviewer") ?? "",
+          authorSession: optStrFlag(flags, "author"),
+          verdict,
+          detail: optStrFlag(flags, "detail"),
+          planSha256,
+          planSet,
+          routeRevision,
+          stateDir,
+        }),
+      );
+    }
+    emit({ ok: false, error: "usage: dn review <open|handoff|sign|prior>" }, 2);
   }
   case "guard": {
+    assertMaxPositional(positional, 2);
     if (sub === "tests") {
-      const cfg = loadProjectConfig(cwd);
-      const mode = flags.base ? "range" : "staged";
+      assertAllowedFlags(flags, new Set(["cwd", "base", "head", "allow"]));
+      const base = optStrFlag(flags, "base");
+      const head = optStrFlag(flags, "head");
+      const mode = base !== undefined ? "range" : "staged";
+      const repoRoot = resolveGitRepoRoot(cwd) ?? cwd;
+      const cfg =
+        base === undefined
+          ? commitPolicy(repoRoot).policy
+          : rangePolicy(repoRoot, base, head ?? "HEAD");
       const report = runGitTestGuard({
         cwd,
         mode,
-        base: strFlag(flags, "base"),
-        head: strFlag(flags, "head"),
-        allowFile: strFlag(flags, "allow") ?? cfg?.allowFile,
+        base,
+        head,
+        allowFile: optStrFlag(flags, "allow") ?? cfg?.allowFile,
       });
       emit(report);
     }
@@ -327,23 +1052,45 @@ switch (cmd) {
     });
   }
   case "gate": {
-    if (sub === "commit") emit(gateCommit({ cwd }));
-    if (sub === "integrate")
+    assertMaxPositional(positional, 2);
+    if (sub === "commit") {
+      assertAllowedFlags(flags, new Set(["cwd", "target", "state-dir"]));
+      emit(gateCommit({ cwd, stateDir, target: optBoolFlag(flags, "target") }));
+    }
+    if (sub === "integrate") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "base", "require-review", "task"]),
+      );
       emit(
         gateIntegrate({
           cwd,
-          base: strFlag(flags, "base") ?? "main",
-          requireReview: Boolean(flags["require-review"]),
+          base: optStrFlag(flags, "base") ?? "main",
+          requireReview: optBoolFlag(flags, "require-review"),
+          taskId: optStrFlag(flags, "task"),
           stateDir,
         }),
       );
+    }
     if (sub === "push") {
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "state-dir",
+          "remote",
+          "readback-ref",
+          "expected-sha",
+          "pre-push",
+        ]),
+      );
       emit(
         gatePush({
           cwd,
-          remote: strFlag(flags, "remote"),
-          readbackRef: strFlag(flags, "readback-ref"),
-          expectedSha: strFlag(flags, "expected-sha"),
+          remote: optStrFlag(flags, "remote"),
+          readbackRef: optStrFlag(flags, "readback-ref"),
+          expectedSha: optStrFlag(flags, "expected-sha"),
+          prePush: optBoolFlag(flags, "pre-push"),
           stateDir,
         }),
       );
@@ -351,54 +1098,103 @@ switch (cmd) {
     emit({ ok: false, error: "usage: dn gate <commit|integrate|push>" }, 2);
   }
   case "budget": {
-    const taskId = strFlag(flags, "task") ?? "";
+    assertMaxPositional(positional, 2);
+    const taskId = optStrFlag(flags, "task") ?? "";
     if (sub === "init") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "task", "cap", "authorized"]),
+      );
+      const authRaw = flags.authorized;
+      let authorized = false;
+      if (authRaw === true) {
+        authorized = true;
+      } else if (typeof authRaw === "string") {
+        if (authRaw === "1" || authRaw === "true") authorized = true;
+        else if (authRaw === "0" || authRaw === "false") authorized = false;
+        else emit({ ok: false, error: "invalid-flag:--authorized" }, 2);
+      }
       emit(
         initBudget({
           cwd,
           taskId,
-          cap: Number(strFlag(flags, "cap") ?? "0"),
-          authorized:
-            strFlag(flags, "authorized") === "1" || flags.authorized === true,
+          cap: optNumFlag(flags, "cap", 0),
+          authorized,
           stateDir,
         }),
       );
     }
     if (sub === "topup") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "task", "amount", "id"]),
+      );
       emit(
         topupBudget({
           cwd,
           taskId,
-          amount: Number(strFlag(flags, "amount") ?? "0"),
-          eventId: strFlag(flags, "id") ?? "",
+          amount: optNumFlag(flags, "amount", 0),
+          eventId: optStrFlag(flags, "id") ?? "",
           stateDir,
         }),
       );
     }
+    const target = optStrFlag(flags, "target");
     if (sub === "grant") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "task", "target", "id", "scope", "cause"]),
+      );
+      const scopeRaw = optStrFlag(flags, "scope") ?? "once";
+      if (scopeRaw !== "once" && scopeRaw !== "task") {
+        emit({ ok: false, error: "invalid-scope: use once|task" }, 2);
+      }
+      if (flags.cause === true) {
+        emit({ ok: false, error: "missing-value:--cause" }, 2);
+      }
+      const causeRaw =
+        typeof flags.cause === "string" ? flags.cause : undefined;
+      if (causeRaw !== undefined && !causeRaw.trim()) {
+        emit({ ok: false, error: "empty-cause-forbidden" }, 2);
+      }
+      if (scopeRaw === "task" && causeRaw !== undefined) {
+        emit({ ok: false, error: "task-scope-grant-cannot-specify-cause" }, 2);
+      }
       emit(
         grantBudgetAuthority({
           cwd,
           taskId,
-          eventId: strFlag(flags, "id") ?? "",
+          target,
+          eventId: optStrFlag(flags, "id") ?? "",
+          scope: scopeRaw,
+          cause: causeRaw,
           stateDir,
         }),
       );
     }
     if (sub === "reserve") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "task", "target", "cause", "op", "cost"]),
+      );
       emit(
         reserveBudget({
           cwd,
           taskId,
-          cause: strFlag(flags, "cause") ?? "",
-          opId: strFlag(flags, "op") ?? "",
-          cost: Number(strFlag(flags, "cost") ?? "1"),
+          target,
+          cause: optStrFlag(flags, "cause") ?? "",
+          opId: optStrFlag(flags, "op") ?? "",
+          cost: optNumFlag(flags, "cost", 1),
           stateDir,
         }),
       );
     }
     if (sub === "settle") {
-      const status = strFlag(flags, "status");
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "task", "target", "cause", "status"]),
+      );
+      const status = optStrFlag(flags, "status");
       if (status !== "closed" && status !== "paused") {
         emit({ ok: false, error: "status must be closed|paused" }, 2);
       }
@@ -406,13 +1202,20 @@ switch (cmd) {
         settleBudget({
           cwd,
           taskId,
-          cause: strFlag(flags, "cause") ?? "",
+          target,
+          cause: optStrFlag(flags, "cause") ?? "",
           status,
           stateDir,
         }),
       );
     }
-    if (sub === "check") emit(checkBudget({ cwd, taskId, stateDir }));
+    if (sub === "check") {
+      assertAllowedFlags(
+        flags,
+        new Set(["cwd", "state-dir", "task", "target"]),
+      );
+      emit(checkBudget({ cwd, taskId, target, stateDir }));
+    }
     emit(
       {
         ok: false,
@@ -422,6 +1225,11 @@ switch (cmd) {
     );
   }
   case "handoff": {
+    assertMaxPositional(positional, 1);
+    assertAllowedFlags(
+      flags,
+      new Set(["cwd", "state-dir", "format", "task", "note", "next", "out"]),
+    );
     const requiredOpt = (k: string): string | undefined => {
       const v = flags[k];
       if (v === true) {
@@ -734,20 +1542,55 @@ switch (cmd) {
     );
   }
   case "report": {
+    assertMaxPositional(positional, 2);
     if (sub === "check") {
-      const f = strFlag(flags, "file");
+      assertAllowedFlags(
+        flags,
+        new Set([
+          "cwd",
+          "file",
+          "task",
+          "base",
+          "stage",
+          "state-dir",
+          "require-pass",
+        ]),
+      );
+      const f = optStrFlag(flags, "file");
       const rawJson = f === "-" ? readFileSync(0, "utf8") : undefined;
+      const requirePass = optBoolFlag(flags, "require-pass");
+      const result = checkDeliveryReport({
+        cwd,
+        stateDir,
+        taskId: optStrFlag(flags, "task"),
+        base: optStrFlag(flags, "base"),
+        stage: optStrFlag(flags, "stage"),
+        filePath: f === "-" ? undefined : f,
+        rawJson,
+      });
       emit(
-        checkDeliveryReport({
-          cwd,
-          filePath: f === "-" ? undefined : f,
-          rawJson,
-        }),
+        result,
+        requirePass && result.deliveryVerdict !== "pass" ? 1 : undefined,
       );
     }
     emit({ ok: false, error: "usage: dn report check --file <path|->" }, 2);
   }
   case "hook": {
+    assertMaxPositional(positional, 2);
+    if (sub !== "pre-bash" && sub !== "post-bash" && sub !== "stop") {
+      emit({ ok: false, error: "usage: dn hook <pre-bash|post-bash|stop>" }, 2);
+    }
+    assertAllowedFlags(flags, new Set(["cwd", "state-dir"]));
+    if (sub === "stop") {
+      emit(
+        {
+          ok: true,
+          hook: "stop",
+          note: "Run `dn report check --file <path|->` before final delivery.",
+        },
+        0,
+      );
+    }
     const stdinText = (() => {
       try {
         return readFileSync(0, "utf8");
@@ -792,16 +1635,6 @@ switch (cmd) {
       }
       emit({ ok: true, hook: "post-bash" }, 0);
     }
-    if (sub === "stop") {
-      emit(
-        {
-          ok: true,
-          hook: "stop",
-          note: "Run `dn report check` before final delivery.",
-        },
-        0,
-      );
-    }
     emit({ ok: false, error: "usage: dn hook <pre-bash|post-bash|stop>" }, 2);
   }
   default:
@@ -809,7 +1642,7 @@ switch (cmd) {
       {
         ok: false,
         error:
-          "usage: dn <init|audit|route|explain|candidate|review|guard|gate|budget|handoff|health|report|hook>",
+          "usage: dn <init|audit|route|explain|candidate|review|guard|gate|budget|handoff|health|report|hook|capabilities>",
         version: VERSION,
       },
       2,

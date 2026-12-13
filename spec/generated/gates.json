@@ -16,19 +16,25 @@
   {
     "op": "commitTarget",
     "needsTrustedFull": true,
-    "requires": ["authorized", "trustedFull(base,candidate)", "testGuard"],
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"],
+    "ruleId": "integration-trusted-full"
+  },
+  {
+    "op": "pushTarget",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard", "remoteReadback"],
     "ruleId": "integration-trusted-full"
   },
   {
     "op": "merge",
     "needsTrustedFull": true,
-    "requires": ["authorized", "priorReviewIfFormal", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"],
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"],
     "ruleId": "integration-trusted-full"
   },
   {
     "op": "publish",
     "needsTrustedFull": true,
-    "requires": ["authorized", "signedTag", "trustedFull(base,candidate)", "atomicPush", "twoRepoReadback"],
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard", "annotatedOrSignedTag", "exactOldRefs", "fastForward", "atomicPush", "twoRepoReadback"],
     "ruleId": "git-delivery"
   },
   {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { evaluateRoute } from "../dn/route.ts";
+import { evaluateRouteStrict } from "../dn/route.ts";
 import { loadAndValidateKitCards } from "../kit/cards.ts";
 import { SpecIrSchema } from "../spec/schema.ts";
 
@@ -104,12 +104,13 @@ export function runKitEval(rootDir: string): KitEvalReport {
     }
     seenScenarioIds.add(sc.id);
     const failures: string[] = [];
-    const verdict = evaluateRoute({
+    const verdict = evaluateRouteStrict({
       task: sc.task,
       cwd: rootDir,
       ...sc.facts,
     });
 
+    if (!verdict.ok) throw new Error(sc.id + ": " + verdict.error);
     if (verdict.class !== sc.expectedClass) {
       failures.push(
         `class mismatch: got ${verdict.class}, expected ${sc.expectedClass}`,
@@ -129,7 +130,7 @@ export function runKitEval(rootDir: string): KitEvalReport {
     }
     for (const c of sc.mustForbidCards) {
       if (loadedSet.has(c)) {
-        failures.push(`loaded forbidden irrelevant card: ${c}`);
+        failures.push(`suggested irrelevant card: ${c}`);
       }
     }
 
@@ -152,7 +153,7 @@ export function runKitEval(rootDir: string): KitEvalReport {
     for (const reqRule of sc.expectedRules) {
       if (!reachedRules.has(reqRule)) {
         failures.push(
-          `expected Lean rule '${reqRule}' not covered by loaded cards [${verdict.cards.join(", ")}]`,
+          `expected Lean rule '${reqRule}' not declared by recommended cards [${verdict.cards.join(", ")}]`,
         );
       }
     }
@@ -227,7 +228,7 @@ export function runKitEval(rootDir: string): KitEvalReport {
     liveModelAB: {
       status: "not_run",
       reason:
-        "Offline deterministic routing/coverage/budget eval only; run live model A/B trials separately against each scenario's liveRubric before promoting behavioral changes.",
+        "loadedCards are routing recommendations. Coverage measures declared reachability. Token counts are estimates. Run liveRubric separately for agent behavior.",
     },
     scenarios: results,
     errors,

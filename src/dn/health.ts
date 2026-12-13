@@ -34,7 +34,7 @@ export interface HealthRunReport {
   ok: true;
   generatedAt: string;
   repoRoot: string;
-  status: "passed" | "failed" | "not_run";
+  status: "passed" | "partial" | "failed" | "not_run";
   timeoutMs: number;
   totalChecks: number;
   passedCount: number;
@@ -313,7 +313,9 @@ export function runHealthChecks(opts: {
       ? "failed"
       : notRunCount === results.length
         ? "not_run"
-        : "passed";
+        : notRunCount > 0
+          ? "partial"
+          : "passed";
 
   const report: HealthRunReport = {
     ok: true,

@@ -1,0 +1,33 @@
+{
+  "protocolVersion": 1,
+  "operations": [
+    "capabilities",
+    "init",
+    "audit",
+    "route",
+    "route --task-id --plan-file",
+    "route --task-id --plan-set",
+    "explain",
+    "candidate pin",
+    "review prior",
+    "review prior --plan-set",
+    "review open",
+    "review sign",
+    "review handoff",
+    "review clearance",
+    "review reconcile",
+    "review reconcile --batch",
+    "guard tests",
+    "gate commit",
+    "gate integrate",
+    "gate push",
+    "budget",
+    "budget reserve --target",
+    "handoff",
+    "health",
+    "report check",
+    "report check --require-pass",
+    "report check --stage",
+    "hook stop"
+  ]
+}

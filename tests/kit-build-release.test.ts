@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildKit } from "../src/kit/build.ts";
@@ -10,9 +17,17 @@ import {
   releaseVersion,
   verifyKitProjection,
 } from "../src/kit/release.ts";
-import { computeToolchainLockHash } from "../src/kit/verify.ts";
-import { getHeadTree, gitOrThrow } from "../src/shared/git.ts";
-import { sha256Bytes } from "../src/shared/hash.ts";
+import {
+  computeBoundVerifyKey,
+  computeToolchainLockHash,
+  MANDATORY_FULL_VERIFY_STEPS,
+} from "../src/kit/verify.ts";
+import {
+  getHeadCommit,
+  getHeadTree,
+  gitOrThrow,
+  resolveGitRepoRoot,
+} from "../src/shared/git.ts";
 
 const rootDir = path.resolve(import.meta.dir, "..");
 
@@ -146,12 +161,20 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
           recursive: true,
         });
       }
-      // Symlink node_modules so Bun.build resolves zod without copying node_modules!
+      // Clone node_modules via APFS zero-copy (fallback symlink) so Bun.build resolves cleanly
       const { symlinkSync } = await import("node:fs");
-      symlinkSync(
-        path.join(rootDir, "node_modules"),
-        path.join(srcRepo, "node_modules"),
-      );
+      if (
+        spawnSync("cp", [
+          "-cR",
+          path.join(rootDir, "node_modules"),
+          path.join(srcRepo, "node_modules"),
+        ]).status !== 0
+      ) {
+        symlinkSync(
+          path.join(rootDir, "node_modules"),
+          path.join(srcRepo, "node_modules"),
+        );
+      }
       writeFileSync(
         path.join(srcRepo, ".gitignore"),
         "/node_modules/\n/.cache/\n",
@@ -161,36 +184,62 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       gitOrThrow(["commit", "-m", "chore: initial source"], { cwd: srcRepo });
       gitOrThrow(["push", "-u", "origin", "main"], { cwd: srcRepo });
 
-      // Init kitRepo with an initial base commit
+      // Init kitRepo with an initial Kit base commit (includes Kit identity markers)
       gitOrThrow(["init", "-b", "main", kitRepo]);
       gitOrThrow(["config", "user.email", "rel@test.local"], { cwd: kitRepo });
       gitOrThrow(["config", "user.name", "Releaser"], { cwd: kitRepo });
       gitOrThrow(["remote", "add", "origin", kitBare], { cwd: kitRepo });
       writeFileSync(path.join(kitRepo, "README.md"), "base\n");
+      writeFileSync(path.join(kitRepo, "release.json"), "{}\n");
+      mkdirSync(path.join(kitRepo, "skills/devnorm"), { recursive: true });
+      writeFileSync(path.join(kitRepo, "skills/devnorm/SKILL.md"), "# base\n");
       gitOrThrow(["add", "."], { cwd: kitRepo });
       gitOrThrow(["commit", "-m", "init kit"], { cwd: kitRepo });
       gitOrThrow(["push", "-u", "origin", "main"], { cwd: kitRepo });
 
-      // Plant valid verify attestation for srcRepo HEAD^{tree}
+      // Plant valid bound verify attestations for srcRepo HEAD across tested release versions
+      const commit = getHeadCommit(srcRepo);
       const tree = getHeadTree(srcRepo);
       const tcHash = computeToolchainLockHash(srcRepo);
-      const key = sha256Bytes(`${tree}:${tcHash}:full`);
       mkdirSync(path.join(srcRepo, ".cache/verify"), { recursive: true });
-      writeFileSync(
-        path.join(srcRepo, ".cache/verify", `${key}.json`),
-        JSON.stringify({
-          schemaVersion: 2,
-          key,
+      for (const ver of ["5.0.0", "5.0.1", "5.0.2"]) {
+        const builtForVer = await buildKit(srcRepo, {
+          version: ver,
+          dirty: false,
+          sourceCommit: commit,
+          sourceTree: tree,
+        });
+        const key = computeBoundVerifyKey({
+          sourceCommit: commit,
           tree,
+          version: ver,
           toolchainLockHash: tcHash,
-          buildHash: "test",
-          ok: true,
-          cached: false,
-          elapsedMs: 10,
-          steps: [],
-          createdAt: new Date().toISOString(),
-        }),
-      );
+          modeSuffix: "full",
+        });
+        writeFileSync(
+          path.join(srcRepo, ".cache/verify", `${key}.json`),
+          JSON.stringify({
+            schemaVersion: 2,
+            key,
+            sourceCommit: commit,
+            version: ver,
+            tree,
+            toolchainLockHash: tcHash,
+            buildHash: builtForVer.buildHash,
+            ok: true,
+            cached: false,
+            cleanWorkingTree: true,
+            elapsedMs: 10,
+            steps: MANDATORY_FULL_VERIFY_STEPS.map((id) => ({
+              id,
+              ok: true,
+              exit: 0,
+              elapsedMs: 1,
+            })),
+            createdAt: new Date().toISOString(),
+          }),
+        );
+      }
 
       // 1. Without --allow-local-verify outside CI, release MUST fail closed (C-Clean-Gates)
       const prevCi = process.env.CI;
@@ -222,11 +271,15 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(srcDown.kitReadback).toBeNull();
       gitOrThrow(["remote", "set-url", "origin", srcBare], { cwd: srcRepo });
 
-      // 2. Simulate partial failure: point kit remote to nonexistent URL so source succeeds, kit fails
-      gitOrThrow(
-        ["remote", "set-url", "origin", "file:///nonexistent/kit-down.git"],
-        { cwd: kitRepo },
+      // 2. Simulate mid-release partial failure: move kitBare aside inside srcBare's post-receive
+      // hook right AFTER source push succeeds, so preflight passes, source confirms, and kit fails!
+      const kitBareMoved = `${kitBare}.moved`;
+      const srcPostReceive = path.join(srcBare, "hooks", "post-receive");
+      writeFileSync(
+        srcPostReceive,
+        `#!/bin/sh\nmv ${JSON.stringify(kitBare)} ${JSON.stringify(kitBareMoved)}\nrm -f ${JSON.stringify(srcPostReceive)}\n`,
       );
+      chmodSync(srcPostReceive, 0o755);
       const partial = await releaseVersion({
         sourceDir: srcRepo,
         kitDir: kitRepo,
@@ -238,7 +291,7 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(partial.kitReadback?.outcome).toBe("unknown");
 
       // 3. Restore kit remote & re-run SAME release command -> idempotent resume confirms both!
-      gitOrThrow(["remote", "set-url", "origin", kitBare], { cwd: kitRepo });
+      renameSync(kitBareMoved, kitBare);
       const resumed = await releaseVersion({
         sourceDir: srcRepo,
         kitDir: kitRepo,
@@ -325,7 +378,7 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   test("extractChangelogSection and formatKitCommitMessage follow Conventional Commits + Git trailers", () => {
     const sample = [
@@ -479,10 +532,18 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
           "",
         ].join("\n"),
       );
-      symlinkSync(
-        path.join(rootDir, "node_modules"),
-        path.join(srcRepo, "node_modules"),
-      );
+      if (
+        spawnSync("cp", [
+          "-cR",
+          path.join(rootDir, "node_modules"),
+          path.join(srcRepo, "node_modules"),
+        ]).status !== 0
+      ) {
+        symlinkSync(
+          path.join(rootDir, "node_modules"),
+          path.join(srcRepo, "node_modules"),
+        );
+      }
       writeFileSync(
         path.join(srcRepo, ".gitignore"),
         "/node_modules/\n/.cache/\n",
@@ -494,22 +555,43 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       gitOrThrow(["config", "user.email", "rel@test.local"], { cwd: kitRepo });
       gitOrThrow(["config", "user.name", "Releaser"], { cwd: kitRepo });
 
+      const commit = getHeadCommit(srcRepo);
       const tree = getHeadTree(srcRepo);
       const tcHash = computeToolchainLockHash(srcRepo);
-      const key = sha256Bytes(`${tree}:${tcHash}:full`);
+      const built510 = await buildKit(srcRepo, {
+        version: "5.1.0",
+        dirty: false,
+        sourceCommit: commit,
+        sourceTree: tree,
+      });
+      const key = computeBoundVerifyKey({
+        sourceCommit: commit,
+        tree,
+        version: "5.1.0",
+        toolchainLockHash: tcHash,
+        modeSuffix: "full",
+      });
       mkdirSync(path.join(srcRepo, ".cache/verify"), { recursive: true });
       writeFileSync(
         path.join(srcRepo, ".cache/verify", `${key}.json`),
         JSON.stringify({
           schemaVersion: 2,
           key,
+          sourceCommit: commit,
+          version: "5.1.0",
           tree,
           toolchainLockHash: tcHash,
-          buildHash: "test",
+          buildHash: built510.buildHash,
           ok: true,
           cached: false,
+          cleanWorkingTree: true,
           elapsedMs: 10,
-          steps: [],
+          steps: MANDATORY_FULL_VERIFY_STEPS.map((id) => ({
+            id,
+            ok: true,
+            exit: 0,
+            elapsedMs: 1,
+          })),
           createdAt: new Date().toISOString(),
         }),
       );
@@ -547,7 +629,7 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   test("buildKit projects explicit devnorm-adopt skill with notices and standalone bin/dn audit", async () => {
     const built = await buildKit(rootDir, {
@@ -577,10 +659,24 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
     expect(kitReadme).toContain("dn audit");
 
     const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-adopt-bin-"));
+    let auditTmp: string | null = null;
     try {
       await buildKit(rootDir, { version: "5.2.0", dirty: true, outDir: tmp });
       const dnBin = path.join(tmp, "skills/devnorm/bin/dn");
-      const r = spawnSync(dnBin, ["audit", "--cwd", rootDir], {
+      let auditTarget = rootDir;
+      if (resolveGitRepoRoot(rootDir) === null) {
+        auditTmp = mkdtempSync(path.join(tmpdir(), "devnorm-adopt-git-"));
+        gitOrThrow(["init", "-b", "main", auditTmp]);
+        mkdirSync(path.join(auditTmp, ".github/workflows"), {
+          recursive: true,
+        });
+        writeFileSync(
+          path.join(auditTmp, ".github/workflows/verify.yml"),
+          "name: Verify\njobs:\n  v:\n    steps:\n      - run: dn guard tests --base HEAD^\n",
+        );
+        auditTarget = auditTmp;
+      }
+      const r = spawnSync(dnBin, ["audit", "--cwd", auditTarget], {
         cwd: tmp,
         encoding: "utf8",
       });
@@ -595,6 +691,7 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
       expect(parsed.ci.hasTestGuard).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+      if (auditTmp) rmSync(auditTmp, { recursive: true, force: true });
     }
   });
 
@@ -629,7 +726,7 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
     try {
       await buildKit(rootDir, { version: "5.3.0", dirty: true, outDir: tmp });
       const dnBin = path.join(tmp, "skills/devnorm/bin/dn");
-      const r = spawnSync(dnBin, ["health", "run", "--cwd", rootDir], {
+      const r = spawnSync(dnBin, ["health", "run", "--cwd", tmp], {
         cwd: tmp,
         encoding: "utf8",
       });

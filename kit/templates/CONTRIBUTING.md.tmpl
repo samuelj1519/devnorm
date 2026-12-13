@@ -1,21 +1,29 @@
 # Contributing to DevNorm Kit
 
-**Do not open Pull Requests directly against `devnorm-kit`.**
+Submit [issues and pull requests to the source repository](https://github.com/samuelj1519/devnorm). Releases replace the generated Kit tree. Manual edits here break verification.
 
-This repository (`samuelj1519/devnorm-kit`) is a **pure compiled projection** generated deterministically from [`samuelj1519/devnorm`](https://github.com/samuelj1519/devnorm). Any manual edit here will be overwritten on the next release and will break independent `verify-kit` verification.
+## Verify a build
 
-## How to Contribute
+This is a **{{buildKind}}** build of `{{version}}`. For a local preview, repeat the original build in a fresh directory with the same inputs and compare the complete file trees. Keep any uncommitted source changes used for the preview. The commit alone cannot recover them.
 
-1. Open issues, bug reports, or Pull Requests in the source repository:
-   - https://github.com/samuelj1519/devnorm
-2. Read `AGENTS.md` and `CONTRIBUTING.md` in the source repository before editing:
-   - Core rules (`spec/DevNormSpec/Rules.lean`) are verified by Lean 4 Core (`bun run spec:build`, 0 `sorryAx`).
-   - Stage micro-cards (`kit/cards/*.md`) must stay `≤ 250 tokens` each and map to valid Lean rule IDs.
-   - Run `bun run verify` and `bun run eval:kit` before submitting changes.
-3. Independently verify any compiled Kit tag in under 1 second:
+For a release, first confirm that both repositories have the intended tag and set `TAG` to its exact name. Use Git and the Bun version pinned in the source tag. Clone both tags into a new directory and install only the source build dependencies from the lockfile.
 
 ```sh
-git clone --branch {{tag}} --depth 1 https://github.com/samuelj1519/devnorm.git /tmp/devnorm-src
-(cd /tmp/devnorm-src && bun install --frozen-lockfile)
-bun --no-install /tmp/devnorm-src/scripts/kit/cli.ts verify-kit {{tag}} --source /tmp/devnorm-src --kit /tmp/devnorm-kit
+(
+  set -e
+  : "${TAG:?Set TAG to the approved release tag}"
+  work=$(mktemp -d)
+  cd "$work"
+  git clone --branch "$TAG" --depth 1 https://github.com/samuelj1519/devnorm.git source
+  git clone --branch "$TAG" --depth 1 https://github.com/samuelj1519/devnorm-kit.git kit
+  cd source
+  bun install --frozen-lockfile
+  bun run verify-kit "$TAG" --kit ../kit
+)
 ```
+
+Check the exit code and `ok` result. A mismatch blocks acceptance. Keep both checkouts for diagnosis. A matching tree verifies the compiled projection only. Check host loading and real user workflows separately.
+
+## Change the source
+
+Read `AGENTS.md` and `CONTRIBUTING.md` there. Regenerate changed rules from Lean and rerun affected protocol checks. Keep the router and cards within their budgets. Run `bun run eval:kit` and the required verification for the exact candidate.

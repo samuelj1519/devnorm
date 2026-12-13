@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -297,9 +299,147 @@ export function resolveJavaBin(
   return { status: "missing", source: "auto", bin: null };
 }
 
+const TLC_TIMEOUT_MS = 120_000;
+
+export interface TlcClassification {
+  ok: boolean;
+  kind:
+    | "passed"
+    | "invariant_violated"
+    | "property_violated"
+    | "unexpected_pass"
+    | "timeout"
+    | "config_or_runtime_error";
+  violated?: string | undefined;
+  detail?: string | undefined;
+}
+
+/**
+ * Strictly classify a TLC subprocess outcome so config errors (exit 255 / ConfigFileException),
+ * deadlocks (exit 11), timeouts, or crashes NEVER count as caught guard mutations.
+ */
+export function classifyTlcResult(opts: {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  error?: Error | undefined;
+  stdout: string;
+  stderr: string;
+  mode: "normal" | "mutation";
+  invariants: string[];
+  properties: string[];
+  expectedInvariant?: string | undefined;
+}): TlcClassification {
+  const combined = `${opts.stdout}\n${opts.stderr}`;
+  const errCode = (opts.error as NodeJS.ErrnoException | undefined)?.code;
+  if (errCode === "ETIMEDOUT") {
+    return { ok: false, kind: "timeout", detail: "TLC timed out" };
+  }
+  if (opts.error || opts.signal !== null || opts.status === null) {
+    return {
+      ok: false,
+      kind: "config_or_runtime_error",
+      detail:
+        opts.error?.message ??
+        `TLC terminated abnormally (signal=${opts.signal ?? "none"})`,
+    };
+  }
+  if (
+    /ConfigFileException|TLC threw an unexpected exception/i.test(combined) ||
+    opts.status === 255
+  ) {
+    return {
+      ok: false,
+      kind: "config_or_runtime_error",
+      detail: `TLC config/runtime exception (exit ${opts.status})`,
+    };
+  }
+
+  if (opts.mode === "normal") {
+    if (
+      opts.status === 0 &&
+      combined.includes("Model checking completed. No error has been found.")
+    ) {
+      return { ok: true, kind: "passed" };
+    }
+    return {
+      ok: false,
+      kind: "config_or_runtime_error",
+      detail: `TLC normal check did not cleanly pass (exit ${opts.status})`,
+    };
+  }
+
+  // Mutation mode: ONLY genuine safety violation (exit 12) or liveness violation (exit 13) passes.
+  if (opts.status === 0) {
+    return {
+      ok: false,
+      kind: "unexpected_pass",
+      detail: "Mutation passed without violating any invariant or property",
+    };
+  }
+  if (opts.status === 12) {
+    const m = combined.match(/Invariant\s+([A-Za-z0-9_]+)\s+is violated/);
+    if (!m) {
+      return {
+        ok: false,
+        kind: "config_or_runtime_error",
+        detail: "TLC exited 12 without reporting an invariant violation",
+      };
+    }
+    const invName = m[1]!;
+    if (opts.invariants.length > 0 && !opts.invariants.includes(invName)) {
+      return {
+        ok: false,
+        kind: "config_or_runtime_error",
+        detail: `Violated undeclared invariant ${invName}`,
+      };
+    }
+    if (opts.expectedInvariant && opts.expectedInvariant !== invName) {
+      return {
+        ok: false,
+        kind: "config_or_runtime_error",
+        detail: `Expected ${opts.expectedInvariant}, violated ${invName}`,
+      };
+    }
+    return { ok: true, kind: "invariant_violated", violated: invName };
+  }
+  if (opts.status === 13) {
+    if (
+      !opts.expectedInvariant &&
+      opts.properties.length > 0 &&
+      /Temporal properties were violated|Property\s+\S+\s+is violated/.test(
+        combined,
+      )
+    ) {
+      return { ok: true, kind: "property_violated" };
+    }
+    return {
+      ok: false,
+      kind: "config_or_runtime_error",
+      detail: "TLC exited 13 without a declared temporal property violation",
+    };
+  }
+  return {
+    ok: false,
+    kind: "config_or_runtime_error",
+    detail: `Unexpected TLC exit code ${opts.status} for mutation`,
+  };
+}
+
+function stageProtocolTlaFiles(srcProtoDir: string, destDir: string): void {
+  for (const entry of readdirSync(srcProtoDir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".tla")) {
+      copyFileSync(
+        path.join(srcProtoDir, entry.name),
+        path.join(destDir, entry.name),
+      );
+    }
+  }
+}
+
 export function runProtocols(rootDir: string): {
   status: "passed" | "not_run";
   runs: number;
+  mutationsCaught?: number | undefined;
 } {
   const jarRes = resolveTla2ToolsJar();
   if (jarRes.status === "missing") {
@@ -353,12 +493,22 @@ export function runProtocols(rootDir: string): {
   );
   const scratch = mkdtempSync(path.join(tmpdir(), "devnorm-tlc-"));
   let runs = 0;
+  let mutationsCaught = 0;
   try {
     for (const proto of ir.protocols) {
       const specAbs = path.join(rootDir, proto.specFile);
       const cfgAbs = path.join(rootDir, proto.cfgFile);
-      const metaDir = path.join(scratch, proto.id);
-      mkdirSync(metaDir, { recursive: true });
+      const srcProtoDir = path.dirname(specAbs);
+      const specName = path.basename(specAbs);
+      const cfgName = path.basename(cfgAbs);
+
+      // Stage .tla + .cfg into the SAME isolated run directory so TLC resolves configs cleanly
+      // and never writes states/ into the repository tree.
+      const normalDir = path.join(scratch, `${proto.id}-normal`);
+      const normalMeta = path.join(normalDir, "meta");
+      mkdirSync(normalMeta, { recursive: true });
+      stageProtocolTlaFiles(srcProtoDir, normalDir);
+      copyFileSync(cfgAbs, path.join(normalDir, cfgName));
 
       const normal = spawnSync(
         javaBin,
@@ -370,23 +520,47 @@ export function runProtocols(rootDir: string): {
           "-workers",
           "auto",
           "-metadir",
-          metaDir,
+          normalMeta,
           "-config",
-          cfgAbs,
-          specAbs,
+          cfgName,
+          specName,
         ],
-        { encoding: "utf8" },
+        { cwd: normalDir, encoding: "utf8", timeout: TLC_TIMEOUT_MS },
       );
       runs++;
-      if (normal.status !== 0) {
+      const normalClass = classifyTlcResult({
+        status: normal.status,
+        signal: normal.signal,
+        error: normal.error,
+        stdout: normal.stdout ?? "",
+        stderr: normal.stderr ?? "",
+        mode: "normal",
+        invariants: proto.invariants,
+        properties: proto.properties,
+      });
+      if (!normalClass.ok) {
         throw new Error(
-          `TLC failed on ${proto.id} (exit ${normal.status}):\n${normal.stdout}\n${normal.stderr}`,
+          `TLC failed on ${proto.id} (${normalClass.kind}: ${normalClass.detail}):\n${normal.stdout}\n${normal.stderr}`,
         );
       }
 
       const baseCfg = readFileSync(cfgAbs, "utf8");
       for (const guard of proto.mutatedGuards) {
-        const mutCfgPath = path.join(metaDir, `${proto.id}.${guard}.cfg`);
+        const expectedInvariant = proto.mutationInvariants?.[guard];
+        if (
+          (proto.id === "ReleaseRefs" || proto.mutationInvariants) &&
+          (!expectedInvariant || !proto.invariants.includes(expectedInvariant))
+        ) {
+          throw new Error(
+            `Protocol ${proto.id}/${guard} has no declared mutation invariant`,
+          );
+        }
+        const mutDir = path.join(scratch, `${proto.id}-mut-${guard}`);
+        const mutMeta = path.join(mutDir, "meta");
+        mkdirSync(mutMeta, { recursive: true });
+        stageProtocolTlaFiles(srcProtoDir, mutDir);
+
+        const mutCfgName = `${proto.id}.${guard}.cfg`;
         const mutCfg = baseCfg.replace(
           'DisabledGuard = "none"',
           `DisabledGuard = "${guard}"`,
@@ -396,9 +570,8 @@ export function runProtocols(rootDir: string): {
             `Protocol ${proto.id} cfg missing 'DisabledGuard = "none"' placeholder`,
           );
         }
-        writeFileSync(mutCfgPath, mutCfg, "utf8");
-        const mutMeta = path.join(metaDir, `mut-${guard}`);
-        mkdirSync(mutMeta, { recursive: true });
+        writeFileSync(path.join(mutDir, mutCfgName), mutCfg, "utf8");
+
         const mut = spawnSync(
           javaBin,
           [
@@ -411,17 +584,29 @@ export function runProtocols(rootDir: string): {
             "-metadir",
             mutMeta,
             "-config",
-            mutCfgPath,
-            specAbs,
+            mutCfgName,
+            specName,
           ],
-          { encoding: "utf8" },
+          { cwd: mutDir, encoding: "utf8", timeout: TLC_TIMEOUT_MS },
         );
         runs++;
-        if (mut.status === 0) {
+        const mutClass = classifyTlcResult({
+          status: mut.status,
+          signal: mut.signal,
+          error: mut.error,
+          stdout: mut.stdout ?? "",
+          stderr: mut.stderr ?? "",
+          mode: "mutation",
+          expectedInvariant,
+          invariants: proto.invariants,
+          properties: proto.properties,
+        });
+        if (!mutClass.ok) {
           throw new Error(
-            `TLC mutation ${proto.id}/${guard} unexpectedly PASSED (guard not caught!)`,
+            `TLC mutation ${proto.id}/${guard} failed verification (${mutClass.kind}: ${mutClass.detail}):\n${mut.stdout}\n${mut.stderr}`,
           );
         }
+        mutationsCaught++;
       }
     }
   } finally {
@@ -433,7 +618,8 @@ export function runProtocols(rootDir: string): {
       status: "passed",
       protocols: ir.protocols.length,
       runs,
+      mutationsCaught,
     }),
   );
-  return { status: "passed", runs };
+  return { status: "passed", runs, mutationsCaught };
 }

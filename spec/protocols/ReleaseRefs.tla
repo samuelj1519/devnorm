@@ -1,126 +1,132 @@
 -------------------------- MODULE ReleaseRefs --------------------------
-\* Two-repository atomic release protocol (devnorm source -> devnorm-kit projection).
-\* Models concurrent remote writers, bounded push interrupts, readback, and idempotent resume.
+\* One claimed operation, two repository pairs. A represents the original pair,
+\* B a different clone or a redirected push URL. Each side is an atomic Git
+\* transaction. A preview has no claim. A separate authorized execution starts
+\* a fresh trace. Object identity, authorization and ancestry are inputs.
 EXTENDS Naturals
 CONSTANT DisabledGuard
-VARIABLES srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
-          kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
-          overwrote, kitBeforeSrc, blocked, interrupts
+VARIABLES intent, request, phase, refs, observed, claim, attempts, effects,
+          outstanding, interrupts, overwrote, kitBeforeSrc, unsafeRetry
 
-vars == <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
-          kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
-          overwrote, kitBeforeSrc, blocked, interrupts>>
+vars == <<intent, request, phase, refs, observed, claim, attempts, effects,
+          outstanding, interrupts, overwrote, kitBeforeSrc, unsafeRetry>>
+Sides == {"source", "kit"}
+Targets == {"A", "B"}
+Old == [main |-> "C0", tag |-> "absent", peeled |-> "absent"]
+Wanted(s) ==
+  LET commit == IF s = "source" THEN "C2" ELSE "projection"
+  IN [main |-> commit, tag |-> s, peeled |-> commit]
+Foreign == {[Old EXCEPT !.main = "C1"],
+            [Old EXCEPT !.tag = "foreign", !.peeled = "C1"]}
+Empty == [s \in Sides |-> "none"]
+Terminal == phase \in {"confirmed", "blocked", "previewed", "pending"}
 
 Init ==
-  /\ srcMain = "verified" /\ srcTag = "signed"
-  /\ remoteSrcMain = "base" /\ remoteSrcTag = "absent" /\ obsSrc = "none" /\ srcConfirmed = FALSE /\ srcSends = 0
-  /\ kitMain = "projected" /\ kitTag = "signed"
-  /\ remoteKitMain = "base" /\ remoteKitTag = "absent" /\ obsKit = "none" /\ kitConfirmed = FALSE /\ kitSends = 0
-  /\ overwrote = FALSE /\ kitBeforeSrc = FALSE /\ blocked = FALSE /\ interrupts = 0
+  /\ intent \in {[id |-> 1, target |-> "A", mode |-> m, old |-> [s \in Sides |-> Old]]
+                : m \in {"preview", "local", "push"}}
+  /\ request = intent /\ phase = "read" /\ claim = 0
+  /\ refs = [t \in Targets |-> intent.old] /\ observed = Empty
+  /\ attempts = [s \in Sides |-> 0] /\ effects = attempts
+  /\ outstanding = "none" /\ interrupts = 0
+  /\ overwrote = FALSE /\ kitBeforeSrc = FALSE /\ unsafeRetry = FALSE
 
-ObserveSource ==
-  /\ ~blocked /\ obsSrc = "none"
-  /\ obsSrc' = IF remoteSrcMain = "verified" /\ remoteSrcTag = "signed" THEN "match"
-               ELSE IF remoteSrcMain = "base" /\ remoteSrcTag = "absent" THEN "base" ELSE "conflict"
-  /\ srcConfirmed' = (obsSrc' = "match")
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, srcSends,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
-                 overwrote, kitBeforeSrc, blocked, interrupts>>
+\* Preflight and every recovery compare actual main, tag object and peeled
+\* commit against the recorded plan. The other writer can race the final CAS.
+Observe ==
+  /\ phase = "read"
+  /\ observed' = [s \in Sides |->
+       IF refs[request.target][s] = Wanted(s) THEN "match"
+       ELSE IF refs[request.target][s] = intent.old[s] THEN "old" ELSE "conflict"]
+  /\ phase' = CASE (\E s \in Sides : observed'[s] = "conflict") -> "blocked"
+                [] request.mode = "preview" -> "previewed"
+                [] (\A s \in Sides : observed'[s] = "match") -> "confirmed"
+                [] (\E s \in Sides : observed'[s] = "old" /\ attempts[s] = 2) -> "blocked"
+                [] OTHER -> "ready"
+  /\ claim' = IF phase' = "ready" THEN request.id ELSE claim
+  /\ outstanding' = "none"
+  /\ UNCHANGED <<intent, request, refs, attempts, effects, interrupts, overwrote,
+                 kitBeforeSrc, unsafeRetry>>
 
-PushSource ==
-  /\ obsSrc = "base" /\ srcSends = 0 /\ ~blocked
-  /\ (DisabledGuard = "noSourceLease" \/ (remoteSrcMain = "base" /\ remoteSrcTag = "absent"))
-  /\ overwrote' = (overwrote \/ remoteSrcMain # "base" \/ remoteSrcTag # "absent")
-  /\ remoteSrcMain' = "verified" /\ remoteSrcTag' = "signed"
-  /\ obsSrc' = "none" /\ srcConfirmed' = FALSE /\ srcSends' = srcSends + 1
-  /\ UNCHANGED <<srcMain, srcTag, kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends, kitBeforeSrc, blocked, interrupts>>
+\* Rejection does not consume an effect. A lost receipt may follow an
+\* effective write. Either way the next normal action must be readback.
+Send(s) ==
+  LET current == refs[request.target][s]
+      lease == current = intent.old[s]
+      allow == lease \/ DisabledGuard = (IF s = "source" THEN "noSourceLease" ELSE "noKitLease")
+  IN
+  /\ phase = "ready"
+  /\ observed[s] = "old" /\ attempts[s] < 2
+  /\ s = "source" \/ observed["source"] = "match" \/ DisabledGuard = "kitBeforeSource"
+  /\ \E result \in {"rejected", "written", "lost"} :
+       /\ result = "rejected" \/ allow
+       /\ refs' = IF result = "rejected" THEN refs
+                  ELSE [refs EXCEPT ![request.target][s] = Wanted(s)]
+       /\ effects' = IF result = "rejected" THEN effects ELSE [effects EXCEPT ![s] = @ + 1]
+       /\ overwrote' = (overwrote \/ (result # "rejected" /\ ~lease))
+       /\ phase' = IF result = "lost" THEN "interrupted" ELSE "read"
+  /\ attempts' = [attempts EXCEPT ![s] = @ + 1]
+  /\ kitBeforeSrc' = (kitBeforeSrc \/ (s = "kit" /\ observed["source"] # "match"))
+  /\ unsafeRetry' = (unsafeRetry \/ outstanding # "none")
+  /\ outstanding' = s
+  /\ observed' = [observed EXCEPT ![s] = IF DisabledGuard = "noReadback" THEN "match" ELSE "none"]
+  /\ UNCHANGED <<intent, request, claim, interrupts>>
 
-PushSourceRejected ==
-  /\ obsSrc = "base" /\ srcSends = 0 /\ ~blocked
-  /\ DisabledGuard # "noSourceLease"
-  /\ (remoteSrcMain # "base" \/ remoteSrcTag # "absent")
-  /\ obsSrc' = "none" /\ srcConfirmed' = FALSE /\ srcSends' = srcSends + 1
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
-                 overwrote, kitBeforeSrc, blocked, interrupts>>
+OtherWriter ==
+  /\ ~Terminal
+  /\ \E s \in Sides, change \in Foreign :
+       /\ refs[intent.target][s] = intent.old[s]
+       /\ refs' = [refs EXCEPT ![intent.target][s] = change]
+  /\ UNCHANGED <<intent, request, phase, observed, claim, attempts, effects,
+                 outstanding, interrupts, overwrote, kitBeforeSrc, unsafeRetry>>
 
-ObserveKit ==
-  /\ ~blocked /\ obsKit = "none"
-  /\ obsKit' = IF remoteKitMain = "projected" /\ remoteKitTag = "signed" THEN "match"
-               ELSE IF remoteKitMain = "base" /\ remoteKitTag = "absent" THEN "base" ELSE "conflict"
-  /\ kitConfirmed' = (obsKit' = "match")
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag, kitSends,
-                 overwrote, kitBeforeSrc, blocked, interrupts>>
-
-PushKit ==
-  /\ obsKit = "base" /\ kitSends = 0 /\ ~blocked
-  /\ (srcConfirmed \/ DisabledGuard = "kitBeforeSource")
-  /\ (DisabledGuard = "noKitLease" \/ (remoteKitMain = "base" /\ remoteKitTag = "absent"))
-  /\ kitBeforeSrc' = (kitBeforeSrc \/ ~srcConfirmed)
-  /\ overwrote' = (overwrote \/ remoteKitMain # "base" \/ remoteKitTag # "absent")
-  /\ remoteKitMain' = "projected" /\ remoteKitTag' = "signed"
-  /\ obsKit' = "none" /\ kitConfirmed' = FALSE /\ kitSends' = kitSends + 1
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends, kitMain, kitTag, blocked, interrupts>>
-
-PushKitRejected ==
-  /\ obsKit = "base" /\ kitSends = 0 /\ ~blocked
-  /\ (srcConfirmed \/ DisabledGuard = "kitBeforeSource")
-  /\ DisabledGuard # "noKitLease"
-  /\ (remoteKitMain # "base" \/ remoteKitTag # "absent")
-  /\ obsKit' = "none" /\ kitConfirmed' = FALSE /\ kitSends' = kitSends + 1
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag,
-                 overwrote, kitBeforeSrc, blocked, interrupts>>
-
-OtherWriterSource ==
-  /\ remoteSrcMain = "base" /\ remoteSrcTag = "absent" /\ ~blocked
-  /\ \/ (remoteSrcMain' = "other" /\ UNCHANGED remoteSrcTag)
-     \/ (remoteSrcTag' = "other" /\ UNCHANGED remoteSrcMain)
-  /\ UNCHANGED <<srcMain, srcTag, obsSrc, srcConfirmed, srcSends,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
-                 overwrote, kitBeforeSrc, blocked, interrupts>>
-
-OtherWriterKit ==
-  /\ remoteKitMain = "base" /\ remoteKitTag = "absent" /\ ~blocked
-  /\ \/ (remoteKitMain' = "other" /\ UNCHANGED remoteKitTag)
-     \/ (remoteKitTag' = "other" /\ UNCHANGED remoteKitMain)
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
-                 kitMain, kitTag, obsKit, kitConfirmed, kitSends,
-                 overwrote, kitBeforeSrc, blocked, interrupts>>
-
-\* Bounded transient network/session interrupts (cannot starve fair progress infinitely)
 Interrupt ==
-  /\ ~blocked /\ ~(srcConfirmed /\ kitConfirmed) /\ interrupts < 2
-  /\ (obsSrc # "none" \/ obsKit # "none")
-  /\ obsSrc' = "none" /\ srcConfirmed' = FALSE /\ obsKit' = "none" /\ kitConfirmed' = FALSE
-  /\ interrupts' = interrupts + 1
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, srcSends,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag, kitSends,
-                 overwrote, kitBeforeSrc, blocked>>
+  /\ phase \in {"read", "ready"} /\ interrupts < 2
+  /\ phase' = "interrupted" /\ interrupts' = interrupts + 1
+  /\ UNCHANGED <<intent, request, refs, observed, claim, attempts, effects,
+                 outstanding, overwrote, kitBeforeSrc, unsafeRetry>>
 
-BlockOnConflict ==
-  /\ (obsSrc = "conflict" \/ obsKit = "conflict") /\ ~blocked
-  /\ blocked' = TRUE
-  /\ UNCHANGED <<srcMain, srcTag, remoteSrcMain, remoteSrcTag, obsSrc, srcConfirmed, srcSends,
-                 kitMain, kitTag, remoteKitMain, remoteKitTag, obsKit, kitConfirmed, kitSends,
-                 overwrote, kitBeforeSrc, interrupts>>
+\* The original invocation may be retried from either clone. A changed
+\* identity, mode or destination must stop before a new claim or send.
+Resume ==
+  /\ phase = "interrupted"
+  /\ request' \in {intent, [intent EXCEPT !.target = "B"],
+                  [intent EXCEPT !.id = 2], [intent EXCEPT !.mode = "push"]}
+  /\ phase' = IF (request'.target = intent.target \/ DisabledGuard = "noTarget")
+                /\ (request'.id = intent.id \/ DisabledGuard = "noOpId")
+                /\ (request'.mode = intent.mode \/ DisabledGuard = "noMode")
+              THEN "read" ELSE "blocked"
+  /\ observed' = Empty
+  /\ UNCHANGED <<intent, refs, claim, attempts, effects, outstanding, interrupts,
+                 overwrote, kitBeforeSrc, unsafeRetry>>
 
-Done ==
-  /\ ((srcConfirmed /\ kitConfirmed) \/ blocked) /\ UNCHANGED vars
+BlindRetry ==
+  /\ DisabledGuard = "blindRetry" /\ phase = "interrupted"
+  /\ outstanding \in Sides /\ attempts[outstanding] < 2
+  /\ observed' = [observed EXCEPT ![outstanding] = "old"] /\ phase' = "ready"
+  /\ UNCHANGED <<intent, request, refs, claim, attempts, effects, outstanding,
+                 interrupts, overwrote, kitBeforeSrc, unsafeRetry>>
 
-Next == ObserveSource \/ PushSource \/ PushSourceRejected \/ ObserveKit \/ PushKit \/ PushKitRejected
-        \/ OtherWriterSource \/ OtherWriterKit \/ Interrupt \/ BlockOnConflict \/ Done
+PermanentOutage ==
+  /\ phase \in {"read", "interrupted"} /\ phase' = "pending"
+  /\ UNCHANGED <<intent, request, refs, observed, claim, attempts, effects,
+                 outstanding, interrupts, overwrote, kitBeforeSrc, unsafeRetry>>
 
-Spec == Init /\ [][Next]_vars
-        /\ WF_vars(ObserveSource) /\ WF_vars(PushSource) /\ WF_vars(PushSourceRejected)
-        /\ WF_vars(ObserveKit) /\ WF_vars(PushKit) /\ WF_vars(PushKitRejected) /\ WF_vars(BlockOnConflict)
+Progress == Observe \/ Resume \/ (\E s \in Sides : Send(s))
+Next == Progress \/ Interrupt \/ OtherWriter \/ PermanentOutage \/ BlindRetry
+        \/ (Terminal /\ UNCHANGED vars)
+\* Weakly fair scheduling, at most two transient interruptions and two
+\* requests per side. A permanently unreadable target can only settle pending.
+Spec == Init /\ [][Next]_vars /\ WF_vars(Progress)
 
 PreserveForeign == ~overwrote
 ExactReceipt ==
-  /\ (srcConfirmed => (remoteSrcMain = srcMain /\ remoteSrcTag = srcTag))
-  /\ (kitConfirmed => (remoteKitMain = kitMain /\ remoteKitTag = kitTag))
+  /\ \A s \in Sides : observed[s] = "match" => refs[intent.target][s] = Wanted(s)
+  /\ phase = "confirmed" => (\A s \in Sides : observed[s] = "match")
 KitFollowsSource == ~kitBeforeSrc
-AtMostOncePerRepo == srcSends <= 1 /\ kitSends <= 1
-EventuallyTerminal == <> ((srcConfirmed /\ kitConfirmed) \/ blocked)
+AtMostOncePerRepo == \A s \in Sides : effects[s] <= 1 /\ effects[s] <= attempts[s]
+PreviewReadOnly == intent.mode = "preview" => (claim = 0 /\ (\A s \in Sides : attempts[s] = 0))
+PinnedTarget == refs["B"] = intent.old
+SameOperation == claim = 0 \/ claim = intent.id
+OnlySafeRetry == ~unsafeRetry
+EventuallyTerminal == <> Terminal
 =============================================================================

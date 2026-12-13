@@ -125,12 +125,21 @@ export function loadAndValidateKitCards(
   for (const file of cardFiles) {
     const abs = path.join(cardsDir, file);
     const raw = readFileSync(abs, "utf8");
-    const { meta, body } = parseFrontmatter(raw);
+    const { meta, body: content } = parseFrontmatter(raw);
+    const body = content.trimStart();
     const id = meta.id ?? path.basename(file, ".md");
     const rules = parseInlineList(meta.rules);
     const sources = parseInlineList(meta.sources);
-    const tokens = estimateTokens(body.trim());
+    const tokens = estimateTokens(body);
 
+    if (
+      !body
+        .replace(/<!--[^]*?-->/g, "")
+        .split("\n")
+        .some((line) => /^(?!#).*\p{L}/u.test(line.trim()))
+    ) {
+      errors.push(`kit/cards/${file} missing actionable body`);
+    }
     if (tokens > MAX_CARD_TOKENS) {
       errors.push(
         `kit/cards/${file} exceeds token cap: ${tokens} > ${MAX_CARD_TOKENS}`,

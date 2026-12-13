@@ -2,12 +2,14 @@
 id: metrics
 rules: [bounded-dispatch]
 sources: [standard/2-任务与协作流程.md, standard/3-质量与标准演进.md]
-synced: 1.4.0
+synced: 1.4.2
 ---
-# Bounded Dispatch & Metric Optimization
+# Bounded dispatch
 
-- Keep diagnostic metrics (100% coverage, tight line/complexity limits, mutation scores, private docs) as reports, NEVER daily hard gates.
-- Before retries or metric-driven fixes, run `dn budget reserve --task <id> --cause <c> --op <op>`:
-  - Duplicate `(task, cause)` triggers 0 extra calls; top-ups ≠ authority; unknown/0 balance pauses billable work.
-- If a proxy metric diverges from user outcomes, pause optimization while keeping hard gates intact.
-- Second occurrence of a finding class requires automation or documented manual review (`HealthInv`); new default gates must pass 4 checks: real bugs, not native, offline/parallel-safe, worth noise.
+Drop metrics that diverge from user outcomes.
+
+Before billable work or retries, run `dn budget reserve --task T1 --target linux --cause build --op O1`. Dispatch only on `reserved=true`. Match project, task, cause and target for grants and settlement. Untargeted grants cover untargeted work only. Top-ups grant no authority.
+
+Check shared funds and authority with `dn budget check --task T1 --target linux`. Stop on unknown cost or balance. Keep uncertain reservations and query the original ID.
+
+Automate repeat findings or justify manual checks. Before adding a daily gate, verify the defect, native alternatives, offline concurrency and cost.

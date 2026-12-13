@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { git } from "../shared/git.ts";
 import { loadProjectConfig, type RolesMap } from "./gates.ts";
+import { taskView, layers, type ViewInput } from "./resume.ts";
 import { resolveStateDir } from "./state.ts";
 
 export interface HandoffCandidate {
+  taskId: string | null;
   id: string;
   headSha: string;
   headTree: string;
@@ -15,8 +17,14 @@ export interface HandoffCandidate {
 }
 
 export interface HandoffReview {
+  taskId: string | null;
   id: string;
   candidateId: string;
+  headSha: string | null;
+  tree: string;
+  routeRevision: number | null;
+  baseSha: string;
+  historical?: boolean;
   status: string;
   verdict: string | null;
   reviewerSession: string;
@@ -31,6 +39,7 @@ export interface HandoffBudget {
   spent: number;
   remaining: number;
   authorized: boolean;
+  pendingOnceGrants: number;
   updatedAt: string;
 }
 
@@ -38,10 +47,21 @@ export interface HandoffOpenOp {
   taskId: string;
   cause: string;
   opId: string;
+  target?: string;
   status: string;
 }
 
+export interface HandoffState {
+  present: boolean;
+  latestCandidate: HandoffCandidate | null;
+  reviews: HandoffReview[];
+  budgets: HandoffBudget[];
+  openOps: HandoffOpenOp[];
+  error: string | null;
+}
+
 export interface HandoffSnapshot {
+  taskId: string | null;
   ok: true;
   generatedAt: string;
   repo: {
@@ -60,14 +80,9 @@ export interface HandoffSnapshot {
     roles: RolesMap | null;
     error: string | null;
   };
-  stateStore: {
-    present: boolean;
-    latestCandidate: HandoffCandidate | null;
-    reviews: HandoffReview[];
-    budgets: HandoffBudget[];
-    openOps: HandoffOpenOp[];
-    error: string | null;
-  };
+  stateStore: HandoffState;
+  resume: ReturnType<typeof taskView> | null;
+  layers: ReturnType<typeof layers>;
   note: string | null;
   next: string | null;
 }
@@ -132,9 +147,18 @@ function readGitSummary(cwd: string): HandoffSnapshot["repo"] {
   const headSha = head.code === 0 ? head.stdout.trim() : null;
   const tree = headSha ? git(["rev-parse", "HEAD^{tree}"], { cwd }) : null;
   const headTree = tree && tree.code === 0 ? tree.stdout.trim() : null;
-  const st = git(["-c", "core.quotePath=false", "status", "--porcelain"], {
-    cwd,
-  });
+  const st = git(
+    [
+      "--no-optional-locks",
+      "-c",
+      "core.quotePath=false",
+      "status",
+      "--porcelain",
+    ],
+    {
+      cwd,
+    },
+  );
   const allChanged =
     st.code === 0
       ? st.stdout
@@ -174,52 +198,37 @@ function readConfigSummary(cwd: string): HandoffSnapshot["config"] {
   }
 }
 
-function readStateSummary(
+export function readSession(
   cwd: string,
-  stateDir?: string | undefined,
-  taskId?: string | undefined,
-): HandoffSnapshot["stateStore"] {
-  const dbPath = path.join(resolveStateDir(cwd, stateDir), "state.sqlite");
-  if (!existsSync(dbPath)) {
-    return {
-      present: false,
+  stateDir: string | undefined,
+  taskId: string | undefined,
+  head: string | null,
+  report?: ViewInput["report"],
+) {
+  const view = (stateStore: HandoffState, db?: Database, matched = false) => ({
+    resume: taskId
+      ? taskView({ cwd, head, taskId, report, matched }, stateStore, db)
+      : null,
+    stateStore,
+  });
+  let present = false;
+  const empty = (error: string | null) =>
+    view({
+      present,
       latestCandidate: null,
       reviews: [],
       budgets: [],
       openOps: [],
-      error: null,
-    };
-  }
-  try {
-    if (!statSync(dbPath).isFile()) {
-      return {
-        present: true,
-        latestCandidate: null,
-        reviews: [],
-        budgets: [],
-        openOps: [],
-        error: "state-db-not-a-file",
-      };
-    }
-  } catch (err) {
-    return {
-      present: true,
-      latestCandidate: null,
-      reviews: [],
-      budgets: [],
-      openOps: [],
-      error: `state-db-stat-failed:${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
-
+      error,
+    });
   let db: Database | null = null;
   try {
+    const dbPath = path.join(resolveStateDir(cwd, stateDir), "state.sqlite");
+    if (!existsSync(dbPath)) return empty(null);
+    present = true;
+    if (!statSync(dbPath).isFile()) return empty("state-db-not-a-file");
     db = new Database(dbPath, { readonly: true });
-    try {
-      db.exec("PRAGMA busy_timeout = 5000;");
-    } catch {
-      // Non-fatal on strictly immutable/read-only filesystems
-    }
+    db.exec("PRAGMA busy_timeout = 5000; BEGIN;");
 
     const tables = new Set(
       (
@@ -229,143 +238,173 @@ function readStateSummary(
       ).map((t) => t.name),
     );
 
-    const candRow = tables.has("candidates")
+    // Older budget-only projects can have an entirely unbound review history.
+    // Keep those records visibly unbound and never mix them with named tasks.
+    const scoped = tables.has("review_meta") && tables.has("candidates");
+    const legacy =
+      scoped &&
+      !!taskId &&
+      tables.has("task_routes") &&
+      !db
+        .query(
+          "SELECT 1 FROM candidates WHERE task_id IS NOT NULL UNION ALL SELECT 1 FROM task_routes UNION ALL SELECT 1 FROM review_meta WHERE task_id IS NOT NULL",
+        )
+        .get();
+    const filter = legacy ? null : (taskId ?? null);
+    const candidates = scoped
       ? (db
           .query(
-            `SELECT id, head_sha, head_tree, staged_tree, author_session, created_at
-             FROM candidates ORDER BY created_at DESC LIMIT 1`,
+            `SELECT id, head_sha headSha, head_tree headTree, staged_tree stagedTree,
+          author_session authorSession, created_at createdAt, task_id taskId
+         FROM candidates WHERE ?1 IS NULL OR task_id=?1
+         ORDER BY created_at DESC,rowid DESC LIMIT CASE WHEN ?1 IS NULL THEN 1 ELSE -1 END`,
           )
-          .get() as {
-          id: string;
-          head_sha: string;
-          head_tree: string;
-          staged_tree: string;
-          author_session: string;
-          created_at: string;
-        } | null)
-      : null;
-
-    const reviewRows = tables.has("reviews")
-      ? (db
-          .query(
-            `SELECT id, candidate_id, status, verdict, reviewer_session, gaps_json, disqualified_reason, updated_at
-             FROM reviews ORDER BY updated_at DESC LIMIT 5`,
-          )
-          .all() as Array<{
-          id: string;
-          candidate_id: string;
-          status: string;
-          verdict: string | null;
-          reviewer_session: string;
-          gaps_json: string | null;
-          disqualified_reason: string | null;
-          updated_at: string;
-        }>)
+          .all(filter) as HandoffCandidate[])
       : [];
+    // Pinning a previous tree returns its existing ID and original creation time.
+    const selected =
+      filter && head
+        ? candidates.find(
+            (c) =>
+              c.headSha === head &&
+              (report
+                ? c.stagedTree === c.headTree
+                : git(["diff", "--cached", "--quiet", c.stagedTree, "--"], {
+                    cwd,
+                  }).code === 0),
+          )
+        : undefined;
 
-    const budgetRows = tables.has("budgets")
-      ? ((taskId
-          ? db
-              .query(
-                `SELECT task_id, cap, spent, authorized, updated_at
-                 FROM budgets WHERE task_id = ?1`,
-              )
-              .all(taskId)
-          : db
-              .query(
-                `SELECT task_id, cap, spent, authorized, updated_at
-                 FROM budgets ORDER BY updated_at DESC LIMIT 10`,
-              )
-              .all()) as Array<{
+    const reviewRows =
+      scoped && tables.has("reviews")
+        ? (db
+            .query(
+              `WITH scoped AS (
+             SELECT r.*, m.route_revision, COALESCE(m.task_id,c.task_id) task_id,
+               COALESCE(m.candidate_head_sha,c.head_sha) head,
+               row_number() OVER (ORDER BY r.updated_at DESC,r.rowid DESC) n
+             FROM reviews r LEFT JOIN review_meta m ON m.review_id=r.id
+             LEFT JOIN candidates c ON c.id=r.candidate_id
+             WHERE ?1 IS NULL OR COALESCE(m.task_id,c.task_id)=?1)
+             SELECT * FROM scoped WHERE n<=5 OR status='open' OR verdict IN ('FAIL','PENDING') ORDER BY n`,
+            )
+            .all(filter) as Array<{
+            id: string;
+            task_id: string | null;
+            candidate_id: string;
+            head: string | null;
+            candidate_tree: string;
+            base_sha: string;
+            route_revision: number | null;
+            status: string;
+            verdict: string | null;
+            reviewer_session: string;
+            gaps_json: string | null;
+            disqualified_reason: string | null;
+            updated_at: string;
+          }>)
+        : [];
+
+    const balances = tables.has("budget_balances")
+      ? "budget_balances"
+      : "budgets";
+    const reservations = tables.has("budget_reservations")
+      ? "budget_reservations"
+      : "budget_causes";
+    const budgetRows = tables.has(balances)
+      ? (db
+          .query(
+            `SELECT task_id,cap,spent,authorized,updated_at FROM ${balances}
+       WHERE ?1 IS NULL OR task_id=?1 ORDER BY updated_at DESC LIMIT 10`,
+          )
+          .all(taskId ?? null) as {
           task_id: string;
           cap: number;
           spent: number;
           authorized: number;
           updated_at: string;
-        }>)
+        }[])
       : [];
-
-    const openOpRows = tables.has("budget_causes")
-      ? ((taskId
-          ? db
-              .query(
-                `SELECT task_id, cause, op_id, status
-                 FROM budget_causes WHERE task_id = ?1 AND status != 'closed'
-                 ORDER BY task_id, cause`,
-              )
-              .all(taskId)
-          : db
-              .query(
-                `SELECT task_id, cause, op_id, status
-                 FROM budget_causes WHERE status != 'closed'
-                 ORDER BY task_id, cause`,
-              )
-              .all()) as Array<{
+    const openOpRows = tables.has(reservations)
+      ? (db
+          .query(
+            `SELECT task_id,cause,op_id,status,${reservations === "budget_causes" ? "''" : "target"} AS target
+      FROM ${reservations} WHERE (?1 IS NULL OR task_id=?1) AND status!='closed'
+      ORDER BY task_id,cause,target`,
+          )
+          .all(taskId ?? null) as {
           task_id: string;
           cause: string;
           op_id: string;
           status: string;
-        }>)
+          target: string;
+        }[])
       : [];
 
-    const expectedTables = [
-      "candidates",
-      "reviews",
-      "budgets",
-      "budget_causes",
-    ];
+    const pendingGrantsByTask = new Map<string, number>();
+    if (tables.has("budget_grants")) {
+      const grantCounts = db
+        .query(
+          `SELECT task_id, COUNT(*) AS n FROM budget_grants
+           WHERE scope = 'once' AND consumed_by_op IS NULL ${reservations === "budget_causes" ? "" : "AND target=''"}
+           GROUP BY task_id`,
+        )
+        .all() as Array<{ task_id: string; n: number }>;
+      for (const g of grantCounts) {
+        pendingGrantsByTask.set(g.task_id, g.n);
+      }
+    }
+
+    const expectedTables = ["candidates", "reviews", balances, reservations];
     const missingTables = expectedTables.filter((t) => !tables.has(t));
 
-    return {
-      present: true,
-      latestCandidate: candRow
-        ? {
-            id: candRow.id,
-            headSha: candRow.head_sha,
-            headTree: candRow.head_tree,
-            stagedTree: candRow.staged_tree,
-            authorSession: candRow.author_session,
-            createdAt: candRow.created_at,
-          }
-        : null,
-      reviews: reviewRows.map((r) => ({
-        id: r.id,
-        candidateId: r.candidate_id,
-        status: r.status,
-        verdict: r.verdict,
-        reviewerSession: r.reviewer_session,
-        gaps: safeParseStringArray(r.gaps_json),
-        disqualifiedReason: r.disqualified_reason,
-        updatedAt: r.updated_at,
-      })),
-      budgets: budgetRows.map((b) => ({
-        taskId: b.task_id,
-        cap: b.cap,
-        spent: b.spent,
-        remaining: Math.max(0, b.cap - b.spent),
-        authorized: b.authorized === 1,
-        updatedAt: b.updated_at,
-      })),
-      openOps: openOpRows.map((o) => ({
-        taskId: o.task_id,
-        cause: o.cause,
-        opId: o.op_id,
-        status: o.status,
-      })),
-      error:
-        missingTables.length > 0
-          ? `missing-state-tables:${missingTables.join(",")}`
-          : null,
-    };
+    return view(
+      {
+        present: true,
+        latestCandidate: selected ?? candidates[0] ?? null,
+        reviews: reviewRows.map((r) => ({
+          id: r.id,
+          taskId: r.task_id,
+          candidateId: r.candidate_id,
+          headSha: r.head,
+          tree: r.candidate_tree,
+          baseSha: r.base_sha,
+          routeRevision: r.route_revision,
+          status: r.status,
+          verdict: r.verdict,
+          reviewerSession: r.reviewer_session,
+          gaps: safeParseStringArray(r.gaps_json),
+          disqualifiedReason: r.disqualified_reason,
+          updatedAt: r.updated_at,
+        })),
+        budgets: budgetRows.map((b) => ({
+          taskId: b.task_id,
+          cap: b.cap,
+          spent: b.spent,
+          remaining: Math.max(0, b.cap - b.spent),
+          authorized: b.authorized === 1,
+          pendingOnceGrants: pendingGrantsByTask.get(b.task_id) ?? 0,
+          updatedAt: b.updated_at,
+        })),
+        openOps: openOpRows.map((o) => ({
+          taskId: o.task_id,
+          cause: o.cause,
+          opId: o.op_id,
+          ...(o.target ? { target: o.target } : {}),
+          status: o.status,
+        })),
+        error:
+          missingTables.length > 0
+            ? `missing-state-tables:${missingTables.join(",")}`
+            : null,
+      },
+      db,
+      !!selected,
+    );
   } catch (err) {
-    return {
-      present: true,
-      latestCandidate: null,
-      reviews: [],
-      budgets: [],
-      openOps: [],
-      error: `state-db-read-failed:${err instanceof Error ? err.message : String(err)}`,
-    };
+    return empty(
+      `state-db-read-failed:${err instanceof Error ? err.message : String(err)}`,
+    );
   } finally {
     if (db) db.close();
   }
@@ -375,6 +414,7 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
   const headLabel = s.repo.headSha ?? (s.repo.isGit ? "unborn" : "none");
   const lines: string[] = [
     "# DevNorm Session Handoff",
+    "Task: " + (s.taskId ?? "all"),
     "",
     `- Generated: \`${s.generatedAt}\``,
     `- Repo: \`${s.repo.cwd}\``,
@@ -382,6 +422,23 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
     `- Config: present \`${s.config.present}\` · hooksInstalled \`${s.config.hooksInstalled ?? "unset"}\`${s.config.error ? ` · error: \`${s.config.error}\`` : ""}`,
   ];
 
+  if (s.resume) {
+    const r = s.resume;
+    lines.splice(
+      2,
+      0,
+      `- ${r.role} · ${r.instruction}`,
+      `- 修订 ${r.routeRevision ?? "未知"} · 方案 ${r.planSource ?? "未知"} ${r.planSha256 ?? ""} (${r.planStatus}) · 前审 ${r.priorReview?.applicable ? r.priorReview.verdict : "待核对原件"}`,
+      `- 候选 ${s.layers.candidate} · 基线 ${r.evidence?.subject.base ?? "未知"} · 组合全检 ${s.layers.combination}`,
+      ...r.failures.map((x) => "- 失败 " + x),
+      ...r.missing.map((x) => "- 缺项 " + x),
+      ...r.observations.map((x) => "- " + x),
+      ...r.targets.map(
+        (t) =>
+          `- 历史核销 ${t.targetRef} ${t.endpoint} · ${t.status} ${t.receipt?.landed ?? ""} ${t.receipt?.at ?? ""}`,
+      ),
+    );
+  }
   if (s.repo.changedFiles.length > 0) {
     lines.push("", "## Changed Files", "");
     for (const f of s.repo.changedFiles) lines.push(`- \`${f}\``);
@@ -393,16 +450,14 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
   }
 
   lines.push("", "## Harness State", "");
+  if (s.stateStore.error) lines.push("- State warning: " + s.stateStore.error);
   if (!s.stateStore.present) {
-    lines.push("- No `state.sqlite` recorded yet.");
+    if (!s.stateStore.error) lines.push("- No `state.sqlite` recorded yet.");
   } else {
-    if (s.stateStore.error) {
-      lines.push(`- State warning: \`${s.stateStore.error}\``);
-    }
     const c = s.stateStore.latestCandidate;
     lines.push(
       c
-        ? `- Latest candidate: \`${c.id}\` (head \`${c.headSha.slice(0, 12)}\`, stagedTree \`${c.stagedTree.slice(0, 12)}\`, author \`${c.authorSession}\`)`
+        ? `- Latest candidate: \`${c.id}\` (task \`${c.taskId ?? "unbound"}\`, head \`${c.headSha.slice(0, 12)}\`, stagedTree \`${c.stagedTree.slice(0, 12)}\`, author \`${c.authorSession}\`)`
         : "- Latest candidate: none",
     );
     if (s.stateStore.reviews.length > 0) {
@@ -413,15 +468,19 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
           ? ` · disqualified: ${r.disqualifiedReason}`
           : "";
         lines.push(
-          `  - \`${r.id}\` (${r.status} / ${r.verdict ?? "unsigned"}) reviewer=\`${r.reviewerSession}\`${disq}${gaps}`,
+          `  - \`${r.id}\` ${r.historical ? "[历史] " : ""}task=\`${r.taskId ?? "unbound"}\` (${r.status} / ${r.verdict ?? "unsigned"}) reviewer=\`${r.reviewerSession}\`${disq}${gaps}`,
         );
       }
     }
     if (s.stateStore.budgets.length > 0) {
       lines.push("- Budgets:");
       for (const b of s.stateStore.budgets) {
+        const onceSuffix =
+          b.pendingOnceGrants > 0
+            ? `, pendingOnceGrants=${b.pendingOnceGrants}`
+            : "";
         lines.push(
-          `  - \`${b.taskId}\`: ${b.spent}/${b.cap} (remaining ${b.remaining}, authorized=${b.authorized})`,
+          `  - \`${b.taskId}\`: ${b.spent}/${b.cap} (remaining ${b.remaining}, authorized=${b.authorized}${onceSuffix})`,
         );
       }
     }
@@ -429,7 +488,7 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
       lines.push("- Open/Unknown Ops (query read-only before any retry):");
       for (const o of s.stateStore.openOps) {
         lines.push(
-          `  - task=\`${o.taskId}\` cause=\`${o.cause}\` opId=\`${o.opId}\` status=\`${o.status}\``,
+          `  - task=\`${o.taskId}\` cause=\`${o.cause}\` ${o.target ? "target=" + o.target + " " : ""}opId=\`${o.opId}\` status=\`${o.status}\``,
         );
       }
     }
@@ -439,7 +498,7 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
     lines.push("", "## Decisions & Notes", "", s.note);
   }
   if (s.next) {
-    lines.push("", "## Next Step", "", s.next);
+    lines.push("", "## Next Step (manual note only)", "", s.next);
   }
   return lines.join("\n") + "\n";
 }
@@ -493,12 +552,17 @@ export function createHandoff(opts: HandoffOptions): HandoffResult {
   }
 
   const taskId = opts.taskId?.trim() || undefined;
+  const repo = readGitSummary(opts.cwd);
+  const session = readSession(opts.cwd, opts.stateDir, taskId, repo.headSha);
   const snapshot: HandoffSnapshot = {
     ok: true,
+    taskId: taskId ?? null,
     generatedAt: new Date().toISOString(),
-    repo: readGitSummary(opts.cwd),
+    resume: session.resume,
+    layers: layers(session.resume),
+    repo,
     config: readConfigSummary(opts.cwd),
-    stateStore: readStateSummary(opts.cwd, opts.stateDir, taskId),
+    stateStore: session.stateStore,
     note: opts.note?.trim() || null,
     next: opts.next?.trim() || null,
   };

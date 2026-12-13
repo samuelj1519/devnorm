@@ -30,6 +30,7 @@ export const GateSchema = z.object({
     "commitTask",
     "pushTask",
     "commitTarget",
+    "pushTarget",
     "merge",
     "publish",
     "install",
@@ -48,6 +49,7 @@ export const ProtocolSchema = z.object({
   invariants: z.array(z.string()),
   properties: z.array(z.string()),
   mutatedGuards: z.array(z.string()),
+  mutationInvariants: z.record(z.string(), z.string()).optional(),
 });
 
 export const SpecIrSchema = z.object({
@@ -61,6 +63,7 @@ export const SpecIrSchema = z.object({
     }),
   ),
   routeTable: z.array(RouteRowSchema).length(64),
+  taskSamples: z.record(z.string(), z.boolean()).optional(),
   rules: z.array(RuleSchema).min(1),
   gates: z.array(GateSchema).min(1),
   protocols: z.array(ProtocolSchema).min(1),

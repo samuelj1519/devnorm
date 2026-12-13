@@ -2,12 +2,11 @@
 id: incident
 rules: [production-recovery, bounded-dispatch]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 1.3.0
+synced: 1.4.2
 ---
-# Incident & Unknown-Outcome Recovery
+# Recover unknown writes
 
-1. **Contain** within authority; preserve target state, normal version, and original operation IDs.
-2. **Query read-only** whenever an external write/push/send outcome is unknown (`dn budget` holds the original reservation). Never allocate a new op ID while the prior op is still `unknown`.
-3. **Retry** ONLY if (a) authoritative read confirms absence of all prior attempts, OR (b) same target/scope + valid idempotency key + authority + extra budget all hold.
-4. **Rollback vs forward-fix**: confirm prior version handles already-written data/in-flight messages and handle irreversible side effects (emails, charges) explicitly.
-5. **Verify recovery** from real entrypoints and record post-recovery status separately from deployment.
+1. Contain within authority. Keep prior state, working version, original ID and reservation.
+2. Use the real read-only status query with that ID. Never infer progress from source or mock the query. If access or side effects are unclear, report unverified and request a safe lookup. Never redispatch while unknown.
+3. Retry only after confirming all attempts absent, or with the same scope and target, valid idempotency key, authority and extra budget.
+4. Check rollback compatibility with in-flight and written data. Address irreversible effects. Verify recovery at real entrypoints separately from deployment.

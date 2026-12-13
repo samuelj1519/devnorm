@@ -1,14 +1,12 @@
 ---
 name: devnorm
-description: Route dev tasks, load stage micro-cards, and enforce gates via `dn`.
+description: Route and verify software changes.
 ---
-# DevNorm Router
+Unknown write? Read cards/incident.md. Query original op ID.
+Push rejected? Read receipt + live refs.
 
-Use `dn` on PATH (or this skill's bundled `bin/dn`).
+Use trusted Kit bin/dn (verified copy only if absent). No dumps. `dn capabilities --json --expect <skill>/capabilities.json` checks CLI hash. Fail? Stop, keep ledger, restore Kit.
+Task ID/unclear registration? Add `&& dn handoff --task T1`. Match scope/plan/approval.
+New? `dn route --task "summary"` with facts. `--direct` only if known, reversible, bounded, no contract/core flow/guarantee changes. Read listed cards. Formal? Verify --task-id registration & required independent prior review.
 
-1. Run `dn route --task "<summary>"`; obey its JSON (`class`, `prior_review`, `cards`).
-2. `direct`: fix within bounds, verify against independent expectation, run `dn gate commit` if committing.
-3. `formal`: read ONLY listed `cards/<id>.md` in order; if `prior_review: true`, get non-author approval BEFORE coding.
-4. Run matching `dn gate` before commit/integrate/push/release; failures block.
-5. Never weaken tests (`dn guard tests`). Unknown external effect → query original op ID; never resend.
-6. End with `dn report check` (verified facts, exit codes/SHAs, gaps, `not_run`/`uncovered`).
+Verify. To commit, stage, dn guard tests, dn gate commit. Require deliveryVerdict=pass from dn report check --file report.json.

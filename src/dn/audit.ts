@@ -1,3 +1,4 @@
+import { registeredProject } from "./state.ts";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -9,7 +10,12 @@ import {
   statSync,
 } from "node:fs";
 import path from "node:path";
-import { isSourceFile, isTestFile } from "../guard/test-guard.ts";
+import { isSourceFile } from "../guard/test-guard.ts";
+import {
+  discoverTests,
+  isTestFile,
+  isUnguardedTestCandidate,
+} from "../guard/discovery.ts";
 import { git } from "../shared/git.ts";
 import {
   materializeTreeIsolated,
@@ -56,7 +62,8 @@ const UNSUPPORTED_SOURCE_EXTS = new Set([
   ".svelte",
 ]);
 
-export type HookStatus = "devnorm-managed" | "unmanaged" | "missing";
+export type HookStatus =
+  "devnorm-managed" | "non-executable" | "unmanaged" | "missing";
 
 export interface LargeBlobEntry {
   path: string;
@@ -110,6 +117,7 @@ export interface AuditReport {
   lockfiles: string[];
   tests: {
     sourceBasis: "git-head" | "git-index" | "none";
+    discovery: ReturnType<typeof discoverTests>;
     guardedTestFiles: number;
     sourceFiles: number;
     unguardedTestCandidates: string[];
@@ -189,20 +197,6 @@ function readSafeTextFile(
   }
 }
 
-function isUnguardedTestCandidate(relPath: string): boolean {
-  const norm = relPath.replace(/\\/g, "/");
-  const base = path.basename(norm);
-  if (isTestFile(norm)) return false;
-  return (
-    norm.startsWith("src/test/") ||
-    norm.includes("/src/test/") ||
-    /_spec\.rb$/i.test(base) ||
-    /(Test|Tests|Spec)\.(java|kt|scala|swift|cs|php)$/i.test(base) ||
-    /_test\.(php|rb|c|cpp|cc|cxx|swift|kt|java|dart|exs?)$/i.test(base) ||
-    /\.(e2e|integration|int)\.[cm]?[jt]sx?$/i.test(base)
-  );
-}
-
 function inspectHook(hooksDir: string, name: string): HookStatus {
   const full = path.join(hooksDir, name);
   try {
@@ -212,6 +206,14 @@ function inspectHook(hooksDir: string, name: string): HookStatus {
   }
   const content = readSafeTextFile(full);
   if (content !== null && content.includes(HOOK_MARKER)) {
+    try {
+      const st = statSync(full);
+      if (!st.isFile() || (st.mode & 0o111) === 0) {
+        return "non-executable";
+      }
+    } catch {
+      return "non-executable";
+    }
     return "devnorm-managed";
   }
   return "unmanaged";
@@ -569,20 +571,14 @@ export function auditProject(opts: AuditOptions): AuditResult {
   });
 
   // Test & source coverage classification (check unguarded test candidates BEFORE isSourceFile)
-  let guardedTestFiles = 0;
+  const discovery = discoverTests(trackedPaths);
+  const guardedTestFiles = discovery.guarded.length;
   let sourceFiles = 0;
-  const unguardedCandidates: string[] = [];
+  const unguardedCandidates = discovery.unguarded;
   const unsupportedExts = new Set<string>();
 
   for (const rel of trackedPaths) {
-    if (isTestFile(rel)) {
-      guardedTestFiles++;
-      continue;
-    }
-    if (isUnguardedTestCandidate(rel)) {
-      unguardedCandidates.push(rel);
-      continue;
-    }
+    if (isTestFile(rel) || isUnguardedTestCandidate(rel)) continue;
     if (isSourceFile(rel)) {
       sourceFiles++;
       continue;
@@ -592,7 +588,7 @@ export function auditProject(opts: AuditOptions): AuditResult {
       unsupportedExts.add(ext);
     }
   }
-  unguardedCandidates.sort();
+
   const unsupportedSourceExts = [...unsupportedExts].sort();
 
   // CI files inspection (safe bounded disk reads confined to repoRoot)
@@ -665,6 +661,10 @@ export function auditProject(opts: AuditOptions): AuditResult {
   // Synthesize deterministic blockers, uncovered items, and vertical slices
   const blockers: string[] = [];
   const uncovered: string[] = [];
+  if (!registeredProject(repoRoot))
+    uncovered.push(
+      "unregistered-ledger: no durable task coverage across machines",
+    );
   const recommendedSlices: string[] = [];
 
   if (!isGit) {
@@ -687,8 +687,16 @@ export function auditProject(opts: AuditOptions): AuditResult {
     blockers.push(`isolated-probe-${probe.status}`);
   }
 
-  if (isGit && !parsedCfg?.hooksInstalled) {
-    uncovered.push("host-or-git-hooks-not-installed");
+  const gitHooksActive =
+    preCommit === "devnorm-managed" && prePush === "devnorm-managed";
+  if (isGit && !gitHooksActive) {
+    if (parsedCfg?.hooksInstalled) {
+      uncovered.push(
+        `config-hooksInstalled-mismatch-with-git-hooks(pre-commit=${preCommit},pre-push=${prePush})`,
+      );
+    } else {
+      uncovered.push("host-or-git-hooks-not-installed");
+    }
   }
   if (isGit && lockfiles.length === 0) {
     uncovered.push("no-known-dependency-lockfile-detected");
@@ -696,6 +704,10 @@ export function auditProject(opts: AuditOptions): AuditResult {
   if (isGit && guardedTestFiles === 0 && sourceFiles > 0) {
     uncovered.push("zero-guarded-test-files-detected");
   }
+  if (discovery.runnerConfigs.length)
+    uncovered.push(
+      `custom-test-discovery-or-loaders-not-verified: ${discovery.runnerConfigs.join(", ")}`,
+    );
   if (unguardedCandidates.length > 0) {
     uncovered.push(
       `unguarded-test-candidates(${unguardedCandidates.length}): ${unguardedCandidates.slice(0, 5).join(", ")}`,
@@ -801,6 +813,7 @@ export function auditProject(opts: AuditOptions): AuditResult {
     lockfiles,
     tests: {
       sourceBasis,
+      discovery,
       guardedTestFiles,
       sourceFiles,
       unguardedTestCandidates: unguardedCandidates.slice(0, 20),

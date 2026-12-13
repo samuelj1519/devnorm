@@ -16,6 +16,7 @@ const VendorEntrySchema = z.object({
 export const UpstreamManifestSchema = z.object({
   schemaVersion: z.literal(1),
   ownLicense: z.string().min(1),
+  runtimeLicenses: z.array(z.string().min(1)).optional(),
   vendors: z.array(VendorEntrySchema).min(1),
 });
 
@@ -103,6 +104,20 @@ export function renderThirdPartyNotices(rootDir: string): {
     }
   }
 
+  if (
+    existsSync(path.join(rootDir, "src/guard/javascript.ts")) &&
+    !manifest.runtimeLicenses?.length
+  )
+    throw new Error("Missing runtime license manifest for the bundled parser");
+  for (const file of manifest.runtimeLicenses ?? []) {
+    sections.push(
+      "## Bundled dependency (" + file + ")",
+      "",
+      readFileSync(path.join(rootDir, file), "utf8").trim(),
+      "",
+    );
+    includedLicenses.push(file);
+  }
   return {
     content: sections.join("\n") + "\n",
     vendorCount: manifest.vendors.length,

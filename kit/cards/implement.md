@@ -2,13 +2,12 @@
 id: implement
 rules: [test-protection, simple-route]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 1.3.0
+synced: 1.4.2
 ---
-# Implement & Self-Check
+# Implement and check
 
-- Reuse repo code, stdlib, and locked deps; never auto-install at runtime.
-- Wire one real path; keep scripts non-interactive and worktree-safe (dynamic ports, isolated outputs, single lockfile writer).
-- Run explicit `fixCmd` for formatting/autofix; use sample-tested AST codemods for repo-wide edits.
-- Run `dn guard tests` before commit; never drop tests/assertions, add `.skip/.only`, or edit assertions with code without exact-diff approval.
-- Escalate regressions or 2 failed fixes on one hypothesis to `formal`; run `dn candidate pin --author <session>` before review.
-- Delete deprecated APIs and dead code once callers migrate.
+- Use existing code, standard libraries and locked dependencies. Keep scripts offline, isolated and non-interactive. Run `fixCmd` explicitly, inspect the diff and restage.
+- Run the real entrypoint and `dn guard tests` on staged files. Preserve tests, data and assertions. Test weakening requires exact-diff approval and independent verification. Investigate pending cases before proceeding.
+- Escalate regressions or two failed repairs to formal work. Keep the task ID across revisions.
+- For formal review run `dn candidate pin --author A --task T1` on the committed task branch or exact staged target. Check task and SHAs. Pass `candidateId` to the reviewer.
+- Remove dead code after migrating callers.

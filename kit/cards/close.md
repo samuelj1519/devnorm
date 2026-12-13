@@ -2,14 +2,13 @@
 id: close
 rules: [integration-trusted-full, git-delivery]
 sources: [standard/2-任务与协作流程.md, standard/5-Git与发布协作.md]
-synced: 1.3.0
+synced: 1.4.2
 ---
-# Integrate, Push & Close
+# Integrate and close
 
-Commit, integrate, tag, push, and install require separate authorization.
+Each write needs its own authorization.
 
-- Unslop diff: self-audit `git diff` before staging to strip restating comments, needless single-use wrappers, dead shims, and unrelated edits.
-- Commit: `dn gate commit` runs read-only `commitCmd`/`quickCmd` + `dn guard tests` on the exact staged tree (never auto-mutates staged files; run `fixCmd` explicitly if prompted).
-- Integrate: `dn gate integrate --base <target>` runs trusted `fullCmd` on the exact combined tree; re-verify if target or candidate moves.
-- Push: `git push --atomic`, then verify remote `main`, tag, and peeled commit via `dn gate push`; on unknown remote outcome, query read-only first—never blind resend or overwrite foreign refs.
-- Close with `dn report check`: separate author pass, review pending, merged, and pushed states honestly.
+1. Run `dn gate commit` for staged checks. Formal target writes require applicable prior approval and independent review. Run `dn gate integrate --base main --task T1` before merging. Repeat review and full checks if base or candidate moves.
+2. After `git push --atomic`, verify each full ref with `dn gate push --remote origin --readback-ref REF --expected-sha SHA`. Check main, tag object and peeled commit separately. Bare `dn gate push` skips readback. Query unknown writes before retry.
+3. Confirm each target with `dn review reconcile --task T1 --candidate ID --landed SHA --target-ref refs/heads/main`. Add `--remote origin` for remote confirmation.
+4. Run `dn report check --task T1 --base BASE_SHA --file report.json`. Inspect `deliveryVerdict`, failures and gaps. For transfer use `dn handoff --task T1 --format md`.

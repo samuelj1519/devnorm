@@ -1,0 +1,100 @@
+编号	问题	测试文件及用例关键词	类型	变化输入及断言边界
+R1-01	移动的远端跟踪引用成为发布授权基线	tests/reliability-r4.test.ts · release guards every actual main delta；tests/release-intent.test.ts · A2 conditional atomic push	property	依次前移真实临时远端并 fetch，跨两个中间祖先及候选之后的新提交。原计划须阻断测试删除及非快进，不得倒推。末次回读后对手先改主干或标签也必须停止。
+R1-02	把抓取端当成推送回读端	tests/release-intent.test.ts · rejection remains recoverable	property	分离抓取与推送端，对主干、标签对象、解引用各给两端真实 SHA，仅接受写入端。
+R1-03	工作区检查通过后把凭据记给错误暂存树	tests/workflow-properties.test.ts · verification cache	property	在真实临时仓分别只改工作区、暂存错误后仅修工作区。两种诊断成功均不读写可复用凭据，干净输入可复用。
+R1-04	TLC 配置异常误算变异检出	tests/delivery-properties.test.ts · TLC exceptions	property	每个协议的每条已声明不变量交叉退出码、配置错误和超时。即使有匹配违例文本，也只能正常退出 12 的安全违例计入。此项检查分类器。
+R1-05	预览覆盖无关目录	tests/release-properties.test.ts · preview replacement	property	目录从空、非受管到已受管，受管目录分层插入额外条目。允许重建，无关内容逐字节保留。
+R1-06	只给摘要时把正式任务分成直接任务	tests/workflow-properties.test.ts · route is invariant	property	两类摘要、逐一缺少六项安全事实均待补。明确安全后按差异分级。
+R1-07	默认合入漏审且旧 PASS 掩盖新 FAIL	tests/workflow-properties.test.ts · default gates + real CLI plan binding	property	变换 PASS 与三种结论的先后顺序，失败优先，缺前审不得放行。
+R1-08	直接提交或推送目标只执行任务分支快检	tests/workflow-properties.test.ts · target policy + direct target commit	property	交换全量命令成败、目标声明及暂存裁决，提交与推送按可信策略执行。
+R1-09	中文路径删除、多行期望漏检及并行新增误报	tests/guard-semantic.test.ts · raw Git records、assertion properties；tests/task-delivery.test.ts · integration compares	property	暂存与范围对照多种路径、税值和换行。上游新增多个测试时保留并行改动，删除已有测试时阻断。
+R1-10	一次授权在新依据上继续生效	tests/delivery-properties.test.ts · budget replays	property	任务授权、通用一次授权及限定原因的一次授权交叉余额不足、增额、结算与重放。只有任务授权能继续扣新原因。
+R1-11	源码快速开始依赖隔离树缺失的 Git 元数据	tests/delivery-properties.test.ts · tree verification	property	无 .git 的小型源码夹具在发布用例失败、普通用例失败与均通过间切换，实跑 verify 的 tree-only 路径。完整钩子和实际合入另验。
+R1-12	Kit 检出与主干不一致	tests/release-intent.test.ts · versioned projections	property	检出多个旧版投影后从另一仓执行本地升级，核对索引和工作区干净、CLI 实际版本及清单提交与摘要。
+R1-13	凭据来源、签名及说明不一致	tests/release-intent.test.ts · versioned projections；tests/release-properties.test.ts · attestation binds full key	property	变更凭据基线与来源。非 CI 缺显式授权拒绝，模拟 CI 和本地显式授权通过。签名要求拒绝现存未签标签，临时 SSH 正向独立实测，未使用真实 CI 服务。
+R1-14	体检缺项被算成功，过期报告和错误钩子状态未拦截	tests/workflow-properties.test.ts · health and closure	property	从仓根及两层子目录记录同类问题，次数累积并触发预防。交叉变换工具缺失、失败、钩子执行位与过期报告。
+R1-15	后续操作沿用前次已验证状态	spec/DevNormSpec/Task.lean · followUpCases、outcome_followup_resets_verification	property	构建时枚举三种 ID、四个效果与全部验证标志组合共 192 例。已决时必须新建并重置，未决不能新建。另有任意 ID 的迁移定理。
+R1-16	技能命令缺参数且主技能和全部技能估算混用	tests/delivery-properties.test.ts · compiled Kit	property	校验主技能和收尾卡报告参数，按实际编译文件分别核算每条路由、主技能及含辅助技能的离线估算。未测模型消耗。
+R2-01	测试误删调用方状态目录	tests/delivery-properties.test.ts · caller state	property	子进程在普通和中文带空格的外部状态路径重跑原回归测试，核对各自哨兵原文，清理范围限自建临时根。
+R2-02	Kit 误指向源仓并丢失并发编辑	tests/release-intent.test.ts · versioned projections；invalid options and ambiguous repositories	property	源根、子目录、Git 目录均拒绝。固定归档后在 Kit 工作区追加笔记，拒绝覆盖且笔记保留，移走后可升级。
+R2-03	发布读取可变模板或推送了另一提交	tests/release-intent.test.ts · versioned projections；tests/release-properties.test.ts · attestation binds all candidate fields	property	在归档后分别改模板或移动同树主干，须按工作区或引用变化拒绝，保留第三方修改。恢复后仅交付原提交。
+R2-04	同名目标分支移动后旧全量凭据仍可复用	tests/workflow-properties.test.ts · verification cache	property	固定候选并推进同名基线，新增说明或新增测试均不得命中旧缓存。缺少新增测试时范围守卫拒绝且不写缓存。
+R2-05	未暂存配置改变同一暂存树的门禁结论	tests/workflow-properties.test.ts · target policy	property	暂存配置移除目标并反转全量结果，再变工作区配置。原策略与树不变。
+R2-06	默认合入与推送忽略已签失败或另一主审待验	tests/workflow-properties.test.ts · default gates	property	交换两位主审签署顺序。任一 FAIL 或 PENDING 均阻断两入口，保留原单号。
+R2-07	已换审者重开同一候选后自签	tests/workflow-properties.test.ts · handoff follows	property	原候选及同树换作者重固定均拒原主审，新主审可接手。
+R2-08	功能分支初始化和 PATH 遮蔽使 main 全量失效	tests/delivery-properties.test.ts · upgrades keep	property	在 feature 上分别更新配置项或显式目标，默认仍含 main。PATH 前置恒成功旧程序，合格文件缺失必须拒推，补齐后更新裸仓 SHA。
+R2-09	隔离全量漏掉整份发布测试	tests/delivery-properties.test.ts · tree verification	property	分别只令 kit-build-release、普通测试失败，核对失败步骤及用例名。双绿时整份验证必须通过。
+R2-10	括号断言、泛型参数和 await 前缀丢失	tests/guard-semantic.test.ts · assertion properties	property	变化 Python 比较式、TypeScript 泛型分隔符和异步前缀。改完整表达式必须阻断，纯新增与注释可通过。
+R2-11	缺远端旧对象时推送门禁跳过范围检查	tests/workflow-properties.test.ts · target policy	property	已知、全零与多个缺失旧 SHA 分开判断。非零缺失须返回缺对象及其 SHA。
+R2-12	预演漏检远端别名及本地标签冲突	tests/release-intent.test.ts · invalid options and ambiguous repositories	property	轮换源和 Kit 缺失的远端名，再给 Kit 冲突附注和轻量标签，均须拒绝且快照不变。
+R2-13	发布版本、CLI 自报和验证摘要不一致	tests/release-intent.test.ts · versioned projections；tests/release-properties.test.ts · attestation binds all candidate fields	property	跨四个版本运行投影 CLI，清单与自报版本和构建摘要逐一对照，换摘要或版本不能消费旧凭据。
+R2-14	中文路径随 Git 转义设置被分到不同级别	tests/workflow-properties.test.ts · route is invariant	property	交叉变换路径敏感性、调用目录、quotePath 和 diff.relative，两入口须一致。
+R2-15	过期报告仍显示通过，钩子执行位与安装状态误判	tests/workflow-properties.test.ts · health and closure	property	钩子逐个禁用，与配置值相反。过期或失败判 fail，明确缺验判 pending。
+R2-16	子目录审批与附注标签基线在不同入口被误拒	tests/workflow-properties.test.ts · staged approvals + default gates	property	根与子目录、绝对与相对审批路径组合。附注标签开单并以标签或对应提交验证。
+R2-17	重复授权错误回显新范围	tests/delivery-properties.test.ts · budget replays	property	同一事件改任务、范围、原因及空白，只有同一有效载荷可重复成功，后续扣次核实实际授权。
+R2-18	预览目录新增文件被覆盖	tests/release-properties.test.ts · preview replacement	property	四层路径分别插入普通文件和链接，拒绝并保留内容，移走后重新构建成功。
+R2-19	首页与接入模板示例、定理数和预算不一致	tests/delivery-properties.test.ts · compiled Kit	property	中英首页、接入模板和 Kit 说明的实物路由对照。编译包读取文档中的前审、固定、开审、签署及报告命令，传递真实 ID。补审前后核对合入和报告裁决。
+R2-S01	验真忽略文件类型变更	tests/release-intent.test.ts · rejection remains recoverable	property	保留路径，切换普通、可执行、符号链接和 gitlink，以独立 Git 写树结果对照验真。
+R2-S02	显式 HEAD 基线或同树改写后错误复用复核	tests/workflow-properties.test.ts · explicit HEAD	property	给出或删除复核元数据，原基线有效，换基线和改提交标题分别报告不匹配。
+R3-01	历史投影被新版验真误拒	tests/release-intent.test.ts · versioned projections；tests/release-properties.test.ts · projection binds source metadata	property	跨格式边界生成十组版本。显式指定旧版格式创建临时双仓标签，然后以默认格式验真，与 Git 工作树提交的树号比较。未重放真实历史标签。
+R3-02	Kit 远端标签冲突导致源码先行发布	tests/release-properties.test.ts · readback confirms；tests/release-intent.test.ts · invalid options and ambiguous repositories	property	穷举主干、标签及解引用与旧值、目标、其他值的组合。远端独有冲突标签必须在预演报告且快照不变。
+R3-03	显式空 Kit 路径退化为仅发布源码	tests/release-intent.test.ts · invalid options and ambiguous repositories	property	空参数与内联空白参数在各带值选项上都因缺值退出 2，快照不变，合法路径另有预演成功。
+R3-04	同树换提交或版本可复用验证	tests/release-properties.test.ts · attestation binds all candidate fields	property	逐项更改提交、树、版本、工具链及构建摘要，准确组合通过，任一差异拒绝。
+R3-05	主审实现进入后续或压缩提交后可自签	tests/workflow-properties.test.ts · handoff follows	property	有无任务绑定分别走追加、改写、改名压缩和变基。确认实现仍在，原主审失格。
+R3-06	旧配置升级后首次推送跳过全量	tests/delivery-properties.test.ts · upgrades keep	property	从缺目标声明的旧配置迁移。真实本地 Git 首次和后续推送交替故障与恢复，按每次裸仓 SHA 验证。
+R3-07	暂存审批受工作区清单和证明文件影响	tests/workflow-properties.test.ts · staged approvals	property	分别改变两份索引材料并反向改工作区，仅索引材料同时有效时通过。
+R3-08	跨行匹配器忽略实参且误拒注释	tests/guard-semantic.test.ts · assertion properties	property	跨行、块注释和两种匹配器访问方式下分别改值、加注释和加断言。
+R3-09	旧复核跨基线复用、默认漏审且可覆盖已签失败	tests/workflow-properties.test.ts · explicit HEAD + default gates	property	模拟缺元数据和当前记录，换基线均失效。默认读取任务，已签 FAIL 不能复签为 PASS。
+R3-10	非法预算金额、缺值和充值事件冲突误判成功	tests/delivery-properties.test.ts · budget replays	property	CLI 三种缺值、非有限数、非整数、越界金额和跨任务或事件重放，不得错误增额或计费，核对剩余额度。
+R3-11	首次接入只给摘要，证明数量和钩子说明不一致	tests/delivery-properties.test.ts · compiled Kit	property	四份文档的简单和正式任务应可执行，仅摘要明确拒绝。按导出核对 Kit 定理数，真实 Git 钩子已安装时分开测试宿主缺项和无缺项。未运行实际宿主。
+R4-01	帮助和拼错的发布选项触发推送	tests/release-intent.test.ts · invalid options and ambiguous repositories	property	长短帮助只给用法，错误拼写、布尔参数带值或空值拒绝，两仓及远端无变化。
+R4-02	非空且只有 master 的业务仓被误初始化	tests/release-intent.test.ts · invalid options and ambiguous repositories	property	远端仅有 master 或中文业务分支均因非空停止，不改任一仓。清空后同一目标可预演。
+R4-03	默认全量漏检已提交的测试删除	tests/reliability-r4.test.ts · default verification guards	property	已删除并提交的测试在上游、origin/main、父提交三种默认基线下均应检出且给出准确路径，提交恢复后通过。
+R4-04	变基或先签失败再参与修复使换审失效	tests/workflow-properties.test.ts · handoff follows	property	主审签 FAIL 后贡献实现并换审，变基后仍失格，独立同名文件允许复核。
+R4-05	跳过位置或条件改变但标记总数不变	tests/guard-semantic.test.ts · binding properties	property	在两个同名用例间转移六种标记，禁止以总数相同放行。恢复实际执行后通过。
+R4-06	单项配置更新覆盖旧设置和自管钩子	tests/delivery-properties.test.ts · upgrades keep；tests/reliability-r4.test.ts · P1-06	property	分别更新修复命令、快检或集成目标，逐项核对旧命令、角色和自管钩子。旧例另测 force 和同配置重入。
+R4-07	续办重新解析已移动的跟踪引用	tests/release-intent.test.ts · rejection remains recoverable	property	命名跟踪引用预演，依次在源端和 Kit 端拒收并抓取，跨引用移动检查同一操作保留旧基线 SHA。
+R4-08	前审和独审依赖手动开启	tests/workflow-properties.test.ts · default gates + real CLI plan binding	property	变换方案绑定与独审裁决。默认合入缺有效前审或仍有待验均不得通过。
+R4-09	命令与门禁审批路径不一，换行泛型及表格漏检	tests/workflow-properties.test.ts · guard and commit；tests/guard-semantic.test.ts · assertion properties、row properties	property	交换两份清单与配置，以相同索引内容比对两入口。交叉变更断言分隔符及表格单元。
+R4-10	旧异常余额获准扣次且授权依据规范化不一致	tests/delivery-properties.test.ts · legacy causes、budget replays	property	异常 cap 或 spent 交叉六项 API，要求定因拒绝并核对原值。白字符变体在授权、扣次及结算中指向同一操作。
+R4-11	Cursor 收尾模板调用报告检查但未传入报告	tests/workflow-properties.test.ts · health and closure	property	用空输入、空对象、失败事件执行模板命令，只发 stop 提醒，不能产生交付裁决。
+R5-01	发布测试在无 Git 元数据的归档失败	tests/delivery-properties.test.ts · tree verification；tests/reliability-r5.test.ts · P1-01	property	隔离树复制并执行触发旧缺陷的真实 R4 编译包用例，再轮换两份测试的失败与恢复。常规仓中同用例由原套件执行。
+R5-02	续办遗漏本地模式和源码目录	tests/release-intent.test.ts · versioned projections；rejection remains recoverable	property	显式和默认仓路径、预演、续办及实际执行，跨克隆运行仍保留本地与推送模式，调用方两仓及本地模式的远端不变。
+R5-03	较早验证基线掩盖实际远端测试删除	tests/reliability-r4.test.ts · release guards every actual main delta；tests/release-intent.test.ts · A2 conditional atomic push	property	同一基线与候选树，中间主干分别新增一份及两份测试，候选全部删除。预演和执行均因实际主干的对应删除失败，初始无删除时通过。
+R5-04	重复固定抹去任务和前终审要求	tests/workflow-properties.test.ts · default gates + real CLI plan binding	property	交换显式与省略任务的固定顺序，保留同一候选、任务和裁决。方案换版需重新签署。
+R5-05	改名并压缩提交后原主审可批准本人代码	tests/workflow-properties.test.ts · handoff follows	property	有无任务绑定均追踪改名保留的实现。独立任务仅复用公共行时允许签署。
+R5-06	跨套件转移跳过状态	tests/guard-semantic.test.ts · binding properties	property	固定用例名并改变父套件、导入别名和跳过类型，逐位置识别新标记。
+R5-07	删行或修改参数表实际期望仍可通过	tests/guard-semantic.test.ts · row properties	property	改变单元嵌套、重复次数与同名局部表。旧值改变或行数减少被拦，纯新增放行。
+R5-08	业务分页被误判为跳过测试	tests/guard-semantic.test.ts · binding properties	property	对同名导入和形参分别调用 skip，业务分页可通过，测试注册的跳过必须拦截。
+R5-09	从子目录调用遗漏其他目录	tests/guard-semantic.test.ts · raw Git records	property	切换 relative、quotepath 和对象缩写，核对父目录、中文及带换行文件的确切路径和原因。
+R5-10	带空白的旧预留升级后再次扣费	tests/delivery-properties.test.ts · legacy causes	property	空格、制表换行与全角空格交叉旧键碰撞及先结算或先重试。唯一项保留旧 ID 和 spent，碰撞保全全部旧记录。
+R6-01	失败预演重试转成实际推送	tests/release-intent.test.ts · invalid options and ambiguous repositories	property	分别使源、Kit 不可读，恢复后重放原命令，只允许再预演并保持快照不变。
+R6-02	跨目录续办改写另一对仓库	tests/release-intent.test.ts · rejection remains recoverable	property	在同提交的另一克隆重放原预演和两个失败阶段的续办，核对原操作 ID、调用方及其两端快照保持不变。
+R6-03	首次固定、改写历史和直提时丢正式义务	tests/workflow-properties.test.ts · default gates + handoff follows + direct target commit	property	变换任务参数、提交历史和暂存裁决。缺项与失败阻断，合格直提可通过。
+R6-04	方案文件改变后仍沿用旧前审	tests/workflow-properties.test.ts · real CLI plan binding	property	仅工作区漂移无影响，提交字节变化、改名、删除阻断，恢复原内容再终审可通过。
+R6-05	接续开发中前一位实现者可批准自己的改动	tests/workflow-properties.test.ts · handoff follows	property	作者 A 与 B 的贡献保留时均不能开单，独立 C 可接手。签署时重新判断另见 task-delivery。
+R6-06	真实跳过、条件失败及别名逃逸	tests/guard-semantic.test.ts · binding properties	property	三种别名与六种注册标记交叉，Node 回调改变声明顺序与上下文方法，并检查移除标记。
+R6-07	漏掉运行器实际发现的测试文件	tests/guard-semantic.test.ts · raw Git records	property	在未出生分支、暂存、范围和重命名中检查 Bun 下划线后缀、Node 目录、文件名及普通测试。另用实际运行器验证。
+R6-08	作用域混淆导致外层参数表改值漏判	tests/guard-semantic.test.ts · row properties	property	变化同名局部表数量、别名及嵌套单元。改外层必须阻断，独立改内层不误报。
+R6-09	独立任务复用两行输入判断导致主审误失格	tests/workflow-properties.test.ts · handoff follows	property	相同路径或不同路径复用公共导入与判断，未引入主审贡献时允许其独审。
+R6-10	推送回读缺参数仍成功	tests/release-intent.test.ts · rejection remains recoverable	property	无参必须明确未回读，三种引用各缺一参数拒绝，完整参数与写端真实 SHA 一致才确认。
+R6-11	交接混入其他任务的候选与评审	tests/workflow-properties.test.ts · default gates	property	六任务分别交接，检查候选、评审、未结操作、预算及 Markdown 仅含对应记录。
+R6-12	签署成功的退出码掩盖独审失败	tests/workflow-properties.test.ts · default gates	property	签署均成功，报告仅写零退出码和文字建议，裁决须随真实 PASS、PENDING、FAIL 改变。
+A-extra1	嵌套目录被重定向至父 Git 仓	tests/release-intent.test.ts · invalid options and ambiguous repositories	property	源与 Kit 地址分别指向裸仓内普通二级目录，读失败且不写，恢复后正常预演。
+A-extra2	明确拒收又断线后无法恢复	tests/release-intent.test.ts · rejection remains recoverable	property	两端分别真实拒收后屏蔽回读，回执须保留拒收，恢复后同操作可完成。
+A-extra3	已尝试推送后丢失本地标签仍续写	tests/release-intent.test.ts · rejection remains recoverable	property	源和 Kit 各删除对应标签，恢复前必须停止且保留快照，原对象恢复后可继续。
+A-extra4	重试原批准计划时重复发送	tests/release-intent.test.ts · rejection remains recoverable	property	源和 Kit 各拒收后重试同一预演计划，须只返回原续办参数，快照保持不变。
+B-extra1	切换工作树后补记错误落地对象	tests/workflow-properties.test.ts · receipts follow	property	从两个工作树分别查询未落地、已落地、错误 SHA 和重复确认，回执与落地树匹配。
+B-extra2	改写后通过 HEAD、SHA 或别名推送丢失任务	tests/workflow-properties.test.ts · handoff follows + tests/task-delivery.test.ts	property	变换 pre-push 来源写法，均拒绝且报告原失败 ID。真实本地钩子恢复由已有测试覆盖。
+B-extra3	CLI 无方案仍可取得有效前审	tests/workflow-properties.test.ts · real CLI plan binding	property	无绑定的 PASS 只返回待验。登记文件后再前审、重签才可交付。
+C-extra1	先声明的 Node 回调未跟踪上下文	tests/guard-semantic.test.ts · binding properties	property	交换命名回调声明与注册顺序，三种上下文名称交叉 skip 与 todo，检查增加及移除。
+C-extra2	共享行及嵌套单元经别名引用后漏判	tests/guard-semantic.test.ts · row properties	property	对象、数组和深层单元分别复用两次，变更真实单元、增删行与局部遮蔽分别对照。
+C-extra3	用例改标题时丢弃保护或误拦合法改名	tests/guard-semantic.test.ts · renaming a title；tests/guard-rename.test.ts	property	交叉标题、所属套件、调用内容和后继数量，只有同套件唯一且内容相同才直接通过。
+D-extra1	长输出中嵌套验证报告丢失具体失败	tests/delivery-properties.test.ts · tree verification；tests/diagnostic.test.ts	property	在长错误流中切换失败文件，检查外层摘要能定位 tests:tree、具体用例、退出码及可访问的日志，恢复全绿须清除失败。
+E-01	后写成功覆盖先前失败或重复检查	tests/release-properties.test.ts · attestation rejects、attestation schema、attestation binds full key	property	轮换失败、重复、缺失检查及凭据版本与基线，同时保留合法顺序重排。对应 scan_checks_iff 和 last_wins_counterexample。
+E-02	子目录路由漏读规格变动	tests/workflow-properties.test.ts · route is invariant	property	敏感路径、子目录和 Git 显示设置交叉，按真实改动判定。
+E-03	卡片评测忽略实际交付保留的末尾空白	tests/delivery-properties.test.ts · compiled Kit	property	按实际交付文本重算各路径估计，与评测结果核对。
+E-04	工作目录别名使同一仓内方案被误判外部	tests/task-delivery.test.ts · a workspace alias	property	真实目录、根别名、子目录、相对与绝对文件都绑定相同版本，同时拒绝目录、仓内链接与越界。
+E-05	默认审批路径随入口变化	tests/workflow-properties.test.ts · guard and commit	property	HEAD 有无审批字段与有效路径交叉，显式清单单独验证。
+E-06	从子目录交接把原作者提交误记为主审贡献	tests/task-delivery.test.ts · handoff from subdirectories	property	从根和子目录分别执行交接，仓根仅新增未跟踪文件时只登记新增文件，原候选补丁不归属主审。
+E-07	文件移出敏感目录遗漏前审与原模块测试	tests/workflow-properties.test.ts · renaming a path；tests/workflow-properties.test.ts · affected checks	property	对照三种 Git 改名配置、移入与移出、子目录及换行。识别的改名按一条计算，两端均检查，已移走的用例不传给运行器。

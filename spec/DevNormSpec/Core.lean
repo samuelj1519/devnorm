@@ -11,6 +11,7 @@ inductive Perm where
   | commitTask
   | pushTask
   | commitTarget
+  | pushTarget
   | merge
   | publish
   | install
@@ -20,12 +21,13 @@ def Perm.toString : Perm → String
   | .commitTask   => "commitTask"
   | .pushTask     => "pushTask"
   | .commitTarget => "commitTarget"
+  | .pushTarget   => "pushTarget"
   | .merge        => "merge"
   | .publish      => "publish"
   | .install      => "install"
 
 def Perm.needsTrustedFull : Perm → Bool
-  | .commitTarget | .merge | .publish => true
+  | .commitTarget | .pushTarget | .merge | .publish => true
   | .commitTask | .pushTask | .install => false
 
 abbrev Auth := List Perm
@@ -77,6 +79,7 @@ structure ProtocolConfig where
   invariants : List String
   properties : List String
   mutatedGuards : List String
+  mutationInvariants : List (String × String) := []
 deriving Repr
 
 structure Rule where

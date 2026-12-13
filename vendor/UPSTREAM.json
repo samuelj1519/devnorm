@@ -1,6 +1,11 @@
 {
   "schemaVersion": 1,
   "ownLicense": "delivery/licenses/OWN-LICENSE",
+  "runtimeLicenses": [
+    "delivery/licenses/zod/LICENSE",
+    "delivery/licenses/prettier/LICENSE",
+    "delivery/licenses/prettier/THIRD-PARTY-NOTICES.md"
+  ],
   "vendors": [
     {
       "id": "cursor-plugins",

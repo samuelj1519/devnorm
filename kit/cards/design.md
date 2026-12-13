@@ -2,12 +2,11 @@
 id: design
 rules: [prior-design-review]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 1.3.0
+synced: 1.4.2
 ---
 # Design
 
-- Start from one real task or failing sample; **subtract before you add**, and split work into end-to-end **vertical slices** fit for one fresh context (never horizontal layer batches).
-- Interrogate premises & failure edges; for non-trivial architecture changes, compare ≥2 real options with rejection reasons.
-- Define independent expectations (contracts, source data, user samples)—never derive from candidate output.
-- Push constraints down the deterministic ladder (native first): types/shape > static/lint > property/behavior tests > formal/runtime invariants > harness gates > cards.
-- Trace entrypoints to the single writer: declare ownership, trust boundaries, worktree isolation, failure/recovery, and rollback; bind formal models via codegen or differential tests.
+- Use a real task or failure. Cut needless steps. Size end-to-end slices for a fresh context.
+- For major changes compare two viable designs and tradeoffs. Get expected results from contracts or independent data.
+- Trace inputs to the final writer. Define ownership, trust, isolation, failure and recovery. Bind formal models via code generation or differential tests.
+- Register a stable task ID and plan on the task branch. For core work use `dn route --task "checkout" --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`. For remotes add `--remote origin`. Require `taskRoutePersisted=true` and matching `taskId`, `routeRevision`, `planSha256` before review.

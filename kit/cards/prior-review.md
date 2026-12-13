@@ -2,16 +2,17 @@
 id: prior-review
 rules: [prior-design-review, simple-route]
 sources: [standard/2-任务与协作流程.md]
-synced: 1.3.0
+synced: 1.4.2
 ---
-# Prior Design Review (Non-Author)
+# Prior design review
 
-Mandatory before editing runtime code when altering core user journeys (even if reversible), product commitments, trust/authority boundaries, shared writes, migration/recovery, or irreversible side effects.
+Pause dependent work for core flows, commitments, authority, shared writes, data integrity, migration, recovery or irreversible effects. For unknown impact investigate read-only.
 
-Approve ONLY when all 4 hold in a fresh non-author session (use `recommended_roles.design` / `review` deep tier):
-1. Solves a real user task and matches agreed product principles.
-2. Premises & failure edges are interrogated with evidence; non-trivial architecture changes compare ≥2 real options (plus subtraction check) and record owner approvals.
-3. Result-changing branches specify allow, deny, failure, recovery, and final-writer rechecks.
-4. Every critical behavior defines initial state, operation, independent expectation, verification entrypoint, and stage gate.
+A fresh non-author checks the registered plan, architecture, models and tests.
 
-Missing required evidence → halt dependent implementation and report exact blockers.
+1. Confirm the task and product principles.
+2. Verify assumptions and owner approvals. Compare alternatives for significant decisions.
+3. Cover allowed and denied actions, failure, recovery and final writer checks.
+4. Specify each critical path's setup, operation, independent expectation, entrypoint and acceptance stage.
+
+After all checks pass, record `dn review prior --task T1 --plan-file plan.md --author A --reviewer D --verdict PASS`. Check for `recorded: true` and `PASS`. Register an unbound plan and repeat the review. Record failures with `FAIL`. Resolve gaps before starting. If the plan changes, register and review it again.

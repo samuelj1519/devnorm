@@ -21,7 +21,7 @@ import {
 const rootDir = path.resolve(import.meta.dir, "..");
 
 describe("Lean 4 SSOT spec & checkStandard", () => {
-  test("spec.json has 64 exhaustive route rows and 22 sorry-free theorems", () => {
+  test("spec.json has 64 exhaustive route rows and 23 sorry-free theorems", () => {
     const ir = SpecIrSchema.parse(
       JSON.parse(
         readFileSync(path.join(rootDir, "spec/generated/spec.json"), "utf8"),
@@ -82,6 +82,7 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
         "templates",
         "verification",
         "docs",
+        "scripts/eval",
         "vendor",
       ]) {
         cpSync(path.join(rootDir, dir), path.join(tmp, dir), {
@@ -103,6 +104,14 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
         cpSync(path.join(rootDir, f), path.join(tmp, f));
       }
       expect(checkStandard(tmp).ok).toBe(true);
+
+      const incident = path.join(tmp, "kit/cards/incident.md");
+      const original = readFileSync(incident, "utf8");
+      writeFileSync(incident, original.split("\n1.")[0] + "\n<!-- TODO -->");
+      expect(checkStandard(tmp).errors).toContain(
+        "kit/cards/incident.md missing actionable body",
+      );
+      writeFileSync(incident, original);
 
       // 1. Tamper with generated rule block in standard/2-任务与协作流程.md
       const mergePath = path.join(tmp, "standard/2-任务与协作流程.md");

@@ -16,14 +16,27 @@ Git 用于保留可比较、可复验的精确候选与清晰交付历史。提�
 
 ## 5.3 推送、PR 与双仓纯编译发布
 
-- **远端推送**：推送前核对授权覆盖的远程地址、目标引用与待推提交；拒绝时先对比远端变化，不自动改用强推。向集成目标直接推送须先通过 [2.7 节](2-任务与协作流程.md#27-合入与收尾) 的准确组合全量验证。
-- **PR 与批准边界**：按项目策略决定直合并或走 PR；单任务 PR 可按需 squash，需要保留独立提交或祖先关系时不 squash。对合入或发布的批准仅覆盖当场核对过的**同一仓库、同一精确候选与已写明的未验范围**，不得跨仓库复用或覆盖未验证组合。
-- **原子双仓发布与独立重算**：版本发布使用 `bun run verify` 取得 `HEAD^{tree}` 全量证明后，执行 `bun run release vX.Y.Z --kit ../devnorm-kit`：
-  1. 内存确定性构建产物并经 `git mktree` / `commit-tree` + CAS `update-ref` 写入纯编译投影仓 `devnorm-kit`；
-  2. 两仓创建带注释（推荐签名）同名版本标签 `vX.Y.Z`；
-  3. 先推源仓并经 `ls-remote` 回读确认 `main`、标签对象及解引用提交 SHA 一致后，再原子推送（`git push --atomic`）交付仓并回读确认（`KitFollowsSource`）；
-  4. 推送中断或结果未知时只读回读，确认缺项后幂等续办；远端存在他人并发提交时返回 `conflict` 并立即停手（`PreserveForeign`）；
-  5. 任何消费方可在 1 秒内运行 `bun run verify-kit vX.Y.Z` 从源码标签重算验证 `Kit == build(sourceTag)`。
+### 推送前后
+
+推送前核对授权覆盖的写入地址、引用和提交。通过 `dn gate push --pre-push` 的 Git 钩子按待推引用逐条检查。直接推送到集成目标须先通过[准确组合全量验证](2-任务与协作流程.md#27-合入与收尾)。按项目策略选择 PR 或直合并。审批仅覆盖已核对的仓库、基线、候选和未验范围。拒收后先核对远端变化。
+
+无参 `dn gate push` 只检查本地哨兵，`readback=not_requested` 表示未请求回读。授权执行 `git push --atomic` 后，使用写入前固定的期望值，在实际写入端核对完整引用。仅推送分支时只核对该分支。附注标签发布还要分别核对标签对象和解引用提交。
+
+```sh
+dn gate push --remote origin --readback-ref refs/heads/main --expected-sha "$COMMIT"
+dn gate push --remote origin --readback-ref "refs/tags/$TAG" --expected-sha "$TAG_OBJECT"
+dn gate push --remote origin --readback-ref "refs/tags/$TAG^{}" --expected-sha "$COMMIT"
+```
+
+按仓库替换远端名、分支和准确 SHA。引用缺失、值冲突或结果未知时不得报告成功。
+
+### 双仓编译发布
+
+1. 在推进目标前固定旧基线。按[贡献约定](../CONTRIBUTING.md)对准确提交、基线和版本全量验证，核对适用任务的前审和终审。
+2. 用 `--dry-run` 预演，核对两仓、模式、实际写入端和预期旧引用。只读重试用 `retryCommand`。授权后使用含 `--expect-plan` 的 `executeCommand`。成功的本地预演可能提供会写入的兼容别名，不能据此重试预演。
+3. 正式执行时固定原操作 ID，按已验证源码构建 Kit 投影并准备两端标签。各仓写入分别要求准确旧值与快进方向。单仓原子更新无法保证两个仓库同时提交。
+4. 源码端 `main`、标签对象和解引用提交全部确认后才能推送 Kit。分别回读两端。中断后按原操作 ID、模式与目标续办。结果未知时只读回查，冲突时保留现场并停止。
+5. 两端标签可用后，运行 `bun run verify-kit "v$VERSION" --kit ../devnorm-kit` 从源码标签重建并比较完整 Git 树。安装和宿主加载分别按授权执行与验证。
 
 ## 5.4 撤销、历史整理与敏感信息清理
 

@@ -1,0 +1,18 @@
+{
+  "commitCmd": ["bun", "run", "format:check"],
+  "fixCmd": ["bun", "run", "format:write"],
+  "quickCmd": ["bun", "run", "verify:tree"],
+  "fullCmd": ["bun", "run", "verify:tree"],
+  "healthCmds": [
+    { "name": "runner-discovery", "cmd": ["bun", "--no-install", "test", "./tests/guard-semantic.test.ts", "-t", "guard discovery follows"] },
+    { "name": "kit-contracts", "cmd": ["bun", "--no-install", "test", "./tests/kit-capabilities.test.ts", "./tests/delivery-properties.test.ts", "-t", "standalone skill|compiled Kit|host templates|default preview"] },
+    { "name": "full-check", "cmd": ["bun", "--no-install", "test", "./tests/task-delivery.test.ts", "-t", "only the approved"] }
+  ],
+  "allowFile": "verification/test-guard-allow.json",
+  "targetBranches": ["main"],
+  "releaseReview": {
+    "version": "2.0.0",
+    "tasks": ["dn-repair", "dn-opt", "AF-20261213", "CTX-20261213", "P2-20261213", "P3-20261213", "P32-20261213", "P32STOP", "DN2"]
+  },
+  "hooksInstalled": false
+}

@@ -1,3 +1,7 @@
+import { fullCheck } from "./full-check.ts";
+import { runCheckedStep } from "../shared/diagnostic.ts";
+import { evaluateDelivery } from "./delivery.ts";
+export { evaluateDelivery } from "./delivery.ts";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -17,9 +21,9 @@ import {
   git,
   gitBuffer,
   gitOrThrow,
+  resolveGitRepoRoot,
+  resolvePushRemoteUrl,
 } from "../shared/git.ts";
-import { openStateDb } from "./state.ts";
-
 export const RoleTierSchema = z.enum(["deep", "balanced", "fast"]);
 export type RoleTier = z.infer<typeof RoleTierSchema>;
 
@@ -59,9 +63,23 @@ export const HealthCheckConfigSchema = z
 export type HealthCheckConfig = z.infer<typeof HealthCheckConfigSchema>;
 
 export const ProjectConfigSchema = z.object({
+  releaseReview: z
+    .object({
+      version: z.string().min(1),
+      tasks: z
+        .array(z.string().trim().min(1))
+        .min(1)
+        .refine(
+          (tasks) => new Set(tasks).size === tasks.length,
+          "duplicate release task",
+        ),
+    })
+    .strict()
+    .optional(),
   commitCmd: z.array(z.string().min(1)).min(1).optional(),
   fixCmd: z.array(z.string().min(1)).min(1).optional(),
   quickCmd: z.array(z.string().min(1)).min(1).optional(),
+  reuseFull: z.boolean().optional(),
   fullCmd: z.array(z.string().min(1)).min(1).optional(),
   healthCmds: z
     .array(HealthCheckConfigSchema)
@@ -84,26 +102,86 @@ export const ProjectConfigSchema = z.object({
     .optional(),
   allowFile: z.string().min(1).optional(),
   hooksInstalled: z.boolean().optional(),
+  targetBranches: z.array(z.string().trim().min(1)).min(1).optional(),
   roles: RolesMapSchema.optional(),
 });
 
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
 
 export function loadProjectConfig(cwd: string): ProjectConfig | null {
-  const cfgPath = path.join(cwd, ".devnorm", "config.json");
-  if (!existsSync(cfgPath)) return null;
-  return ProjectConfigSchema.parse(JSON.parse(readFileSync(cfgPath, "utf8")));
+  const repoRoot = resolveGitRepoRoot(cwd);
+  const candidates =
+    repoRoot && path.resolve(repoRoot) !== path.resolve(cwd)
+      ? [
+          path.join(repoRoot, ".devnorm", "config.json"),
+          path.join(cwd, ".devnorm", "config.json"),
+        ]
+      : [path.join(cwd, ".devnorm", "config.json")];
+  for (const cfgPath of candidates) {
+    if (existsSync(cfgPath)) {
+      return ProjectConfigSchema.parse(
+        JSON.parse(readFileSync(cfgPath, "utf8")),
+      );
+    }
+  }
+  return null;
+}
+
+function readGitObjectText(cwd: string, spec: string): string | null {
+  const res = git(["show", spec], { cwd });
+  return res.code === 0 ? res.stdout : null;
+}
+
+export function loadProjectConfigFromGitObject(
+  cwd: string,
+  spec: string,
+): ProjectConfig | null {
+  const raw = readGitObjectText(cwd, spec);
+  if (raw === null) return null;
+  return ProjectConfigSchema.parse(JSON.parse(raw));
+}
+
+/** The base selects the policy. Read approval contents from the candidate. */
+export function commitPolicy(root: string, head = "HEAD") {
+  const headCfg = head
+    ? loadProjectConfigFromGitObject(root, head + ":.devnorm/config.json")
+    : null;
+  const indexCfg = loadProjectConfigFromGitObject(
+    root,
+    ":.devnorm/config.json",
+  );
+  return { headCfg, indexCfg, policy: headCfg ?? indexCfg };
+}
+
+export function rangePolicy(root: string, base: string, head: string) {
+  return (
+    loadProjectConfigFromGitObject(root, base + ":.devnorm/config.json") ??
+    loadProjectConfigFromGitObject(root, head + ":.devnorm/config.json")
+  );
+}
+
+function guardFailures(
+  guard: ReturnType<typeof runGitTestGuard>,
+  details = false,
+) {
+  return [
+    ...guard.pending.map(
+      (p) => "test-guard(pending): " + p.file + " " + p.site + " " + p.detail,
+    ),
+    ...guard.violations.map(
+      (v) =>
+        `test-guard(${v.rule}): ${v.file}` + (details ? " - " + v.detail : ""),
+    ),
+  ];
 }
 
 function runCmdInDir(
   cmd: string[],
   cwd: string,
 ): { exit: number; stderr: string } {
-  const res = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8" });
-  return {
-    exit: res.status ?? 1,
-    stderr: (res.stderr || res.stdout || "").slice(0, 400).trim(),
-  };
+  const { DEVNORM_TRUSTED_FULL_SHA256: _, ...env } = process.env;
+  const { exit, detail } = runCheckedStep("isolated " + cmd[0], cmd, cwd, env);
+  return { exit, stderr: detail };
 }
 
 /**
@@ -114,10 +192,11 @@ export function materializeTreeIsolated(
   repoDir: string,
   treeSha: string,
 ): string {
+  const repoRoot = resolveGitRepoRoot(repoDir) ?? repoDir;
   const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-iso-"));
   try {
     const tarBuf = gitBuffer(["archive", "--format=tar", treeSha], {
-      cwd: repoDir,
+      cwd: repoRoot,
     });
     const untar = spawnSync("tar", ["-xf", "-", "-C", tmp], {
       input: tarBuf,
@@ -128,10 +207,20 @@ export function materializeTreeIsolated(
         `tar extract failed for tree ${treeSha}: ${untar.stderr}`,
       );
     }
-    const srcNm = path.join(repoDir, "node_modules");
+    const srcNm = path.join(repoRoot, "node_modules");
     const dstNm = path.join(tmp, "node_modules");
     if (existsSync(srcNm) && !existsSync(dstNm)) {
-      symlinkSync(srcNm, dstNm);
+      // Prefer zero-copy APFS clone (`cp -cR`) on macOS so bundlers like `Bun.build`
+      // do not hit cross-symlink resolution failures inside isolated trees.
+      const cloned =
+        process.platform === "darwin" &&
+        spawnSync("cp", ["-cR", srcNm, dstNm]).status === 0;
+      if (!cloned) {
+        if (existsSync(dstNm)) {
+          rmSync(dstNm, { recursive: true, force: true });
+        }
+        symlinkSync(srcNm, dstNm);
+      }
     }
     return tmp;
   } catch (err) {
@@ -145,33 +234,89 @@ export function materializeTreeIsolated(
  * read-only `commitCmd` (falling back to `quickCmd`) in an isolated directory materialized
  * from `stagedTree` (never mutating staged/working files; suggests `fixCmd` on failure).
  */
-export function gateCommit(opts: { cwd: string }) {
-  const cfg = loadProjectConfig(opts.cwd);
+export function gateCommit(opts: {
+  cwd: string;
+  target?: boolean | undefined;
+  stateDir?: string | undefined;
+}) {
+  const repoRoot = resolveGitRepoRoot(opts.cwd) ?? opts.cwd;
+  const head = git(["rev-parse", "--verify", "HEAD"], {
+    cwd: repoRoot,
+  }).stdout.trim();
+  const { headCfg, indexCfg, policy } = commitPolicy(repoRoot, head);
+  const worktreeCfg = loadProjectConfig(repoRoot);
+  const cfg = policy ?? worktreeCfg;
+  const targets = new Set([
+    ...(headCfg?.targetBranches ?? []),
+    ...(indexCfg?.targetBranches ?? []),
+    ...(!policy ? (cfg?.targetBranches ?? []) : []),
+  ]);
   const stagedTree = getStagedTree(opts.cwd);
   const guard = runGitTestGuard({
     cwd: opts.cwd,
     mode: "staged",
-    allowFile: cfg?.allowFile,
+    allowFile: policy?.allowFile,
   });
-  const fail: string[] = [];
+  const fail = guardFailures(guard, true);
   const uncovered: string[] = [];
 
-  if (!guard.ok) {
-    for (const v of guard.violations) {
-      fail.push(`test-guard(${v.rule}): ${v.file} - ${v.detail}`);
+  const branchRes = git(["symbolic-ref", "--short", "HEAD"], { cwd: opts.cwd });
+  const branch = branchRes.code === 0 ? branchRes.stdout.trim() : null;
+  const isTargetBranch =
+    Boolean(opts.target) || Boolean(branch && targets.has(branch));
+
+  let activeCmd: string[] | undefined;
+  let activeLabel: "fullCmd" | "commitCmd" | "quickCmd" | null = null;
+  if (isTargetBranch) {
+    if (head) {
+      const evidence = evaluateDelivery({
+        cwd: repoRoot,
+        candidateHeadSha: head,
+        candidateTree: stagedTree,
+        baseSha: head,
+        stateDir: opts.stateDir,
+      });
+      fail.push(...evidence.failures, ...evidence.missing);
+    }
+    activeCmd = headCfg?.fullCmd ?? indexCfg?.fullCmd ?? cfg?.fullCmd;
+    if (!headCfg && !indexCfg)
+      fail.push(
+        "target-policy-not-staged: git add .devnorm/config.json before committing",
+      );
+    activeLabel = activeCmd ? "fullCmd" : null;
+    if (!activeCmd) {
+      fail.push(
+        "missing-fullCmd: direct commit on integration target requires registered fullCmd in .devnorm/config.json",
+      );
+    }
+  } else {
+    activeCmd = cfg?.commitCmd ?? cfg?.quickCmd;
+    activeLabel = cfg?.commitCmd
+      ? "commitCmd"
+      : cfg?.quickCmd
+        ? "quickCmd"
+        : null;
+    if (
+      branch &&
+      (branch === "main" || branch === "master") &&
+      !cfg?.targetBranches
+    ) {
+      uncovered.push(
+        "target-branch-commit-fullCmd-not-configured: set targetBranches in .devnorm/config.json or pass --target",
+      );
     }
   }
 
-  const activeCmd = cfg?.commitCmd ?? cfg?.quickCmd;
-  const activeLabel = cfg?.commitCmd ? "commitCmd" : "quickCmd";
   let quickExit: number | null = null;
   let fixHint: string | null = null;
   if (!activeCmd) {
-    uncovered.push(
-      cfg
-        ? "commitCmd/quickCmd (not configured in .devnorm/config.json)"
-        : "commitCmd/quickCmd (missing .devnorm/config.json)",
-    );
+    if (!isTargetBranch) {
+      uncovered.push(
+        cfg
+          ? "commitCmd/quickCmd (not configured in .devnorm/config.json)"
+          : "commitCmd/quickCmd (missing .devnorm/config.json)",
+      );
+    }
   } else {
     // Reject unstaged OR untracked drift if running directly; prefer isolated materialized staged tree
     const isoDir = materializeTreeIsolated(opts.cwd, stagedTree);
@@ -190,8 +335,15 @@ export function gateCommit(opts: { cwd: string }) {
   return {
     ok: fail.length === 0,
     gate: "commit",
+    branch,
+    isTargetBranch,
+    policy: {
+      source: headCfg ? "HEAD" : "index",
+      base: head || null,
+      targets: [...targets],
+    },
     stagedTree,
-    checkKind: activeCmd ? activeLabel : null,
+    checkKind: activeLabel,
     quickExit,
     fixHint,
     fail,
@@ -207,70 +359,85 @@ export function gateCommit(opts: { cwd: string }) {
 export function gateIntegrate(opts: {
   cwd: string;
   base: string;
+  candidateSha?: string | undefined;
+  sourceRef?: string | undefined;
   requireReview?: boolean | undefined;
+  taskId?: string | undefined;
   stateDir?: string | undefined;
 }) {
-  const cfg = loadProjectConfig(opts.cwd);
-  const baseSha = gitOrThrow(["rev-parse", opts.base], {
-    cwd: opts.cwd,
-  }).trim();
-  const headSha = getHeadCommit(opts.cwd);
-  const mergeTree = git(["merge-tree", "--write-tree", baseSha, headSha], {
-    cwd: opts.cwd,
-  });
-  if (mergeTree.code !== 0) {
+  const repoRoot = resolveGitRepoRoot(opts.cwd) ?? opts.cwd;
+  const baseSha = gitOrThrow(
+    ["rev-parse", "--verify", `${opts.base}^{commit}`],
+    { cwd: opts.cwd },
+  ).trim();
+  const headSha = opts.candidateSha ?? getHeadCommit(opts.cwd);
+  const mergeTree = mergeTreeFor(repoRoot, baseSha, headSha);
+  if ("error" in mergeTree) {
     return {
       ok: false,
       gate: "integrate",
       baseSha,
       headSha,
-      fail: [
-        `merge-conflict: ${mergeTree.stdout.trim() || mergeTree.stderr.trim()}`,
-      ],
+      fail: [mergeTree.error],
+      fullCheck: { status: "not_run" },
       uncovered: [],
     };
   }
-  const combinedTree = mergeTree.stdout.trim().split("\n")[0]!;
+  const combinedTree = mergeTree.tree;
+
+  // Load trusted policy strictly from target base (fallback combinedTree for initial adoption PRs),
+  // and fail closed if working-tree `.devnorm/config.json` has uncommitted drift relative to HEAD.
+
+  const cfg = rangePolicy(repoRoot, baseSha, combinedTree);
+
+  // Run test-guard against exact `base -> combinedTree` so parallel tests added on `base`
+  // are preserved instead of falsely flagged as deleted by a diverged branch.
   const guard = runGitTestGuard({
     cwd: opts.cwd,
     mode: "range",
     base: baseSha,
-    head: headSha,
+    head: combinedTree,
     allowFile: cfg?.allowFile,
   });
 
   const fail: string[] = [];
   const uncovered: string[] = [];
-  if (!guard.ok) {
-    for (const v of guard.violations)
-      fail.push(`test-guard(${v.rule}): ${v.file}`);
-  }
-
-  // Enforce non-author signed PASS review when formal/required
-  if (opts.requireReview) {
-    const db = openStateDb(opts.cwd, opts.stateDir);
-    try {
-      const headTree = gitOrThrow(["rev-parse", "HEAD^{tree}"], {
-        cwd: opts.cwd,
-      }).trim();
-      const signed = db
-        .query(
-          `SELECT id, reviewer_session FROM reviews
-           WHERE candidate_tree = ?1 AND status = 'signed' AND verdict = 'PASS' AND author_session != reviewer_session
-           LIMIT 1`,
-        )
-        .get(headTree) as { id: string; reviewer_session: string } | null;
-      if (!signed) {
-        fail.push(
-          `missing-non-author-pass-review for candidate tree ${headTree}`,
-        );
-      }
-    } finally {
-      db.close();
-    }
-  }
-
   let fixHint: string | null = null;
+
+  const headCfgRaw = readGitObjectText(repoRoot, "HEAD:.devnorm/config.json");
+  const wtCfgPath = path.join(repoRoot, ".devnorm", "config.json");
+  const wtCfgRaw = existsSync(wtCfgPath)
+    ? readFileSync(wtCfgPath, "utf8")
+    : null;
+  if (!opts.candidateSha && headCfgRaw !== null && wtCfgRaw !== headCfgRaw) {
+    fail.push(
+      "unstaged-devnorm-config-drift: working-tree .devnorm/config.json differs from HEAD",
+    );
+    if (cfg?.fixCmd) fixHint = cfg.fixCmd.join(" ");
+  }
+
+  fail.push(...guardFailures(guard));
+
+  // Enforce unified review & formal-task obligations (read-only): always blocks signed FAIL,
+  // and enforces full non-author PASS / zero PENDING / prior-review whenever --require-review,
+  // a registered formal task, or any active review exists on `headTree`.
+  const headTree = gitOrThrow(["rev-parse", headSha + "^{tree}"], {
+    cwd: opts.cwd,
+  }).trim();
+  const delivery = evaluateDelivery({
+    combinedTree,
+    cwd: opts.cwd,
+    candidateTree: headTree,
+    sourceRef: opts.sourceRef,
+    candidateHeadSha: headSha,
+    baseSha,
+    requireReview: Boolean(opts.requireReview),
+    explicitTaskId: opts.taskId,
+    stateDir: opts.stateDir,
+  });
+  fail.push(...delivery.failures, ...delivery.missing);
+
+  let verification;
   if (!cfg?.fullCmd) {
     fail.push(
       "missing-fullCmd: target integration requires registered fullCmd in .devnorm/config.json",
@@ -278,7 +445,36 @@ export function gateIntegrate(opts: {
   } else {
     const isoDir = materializeTreeIsolated(opts.cwd, combinedTree);
     try {
-      const r = runCmdInDir(cfg.fullCmd, isoDir);
+      const cmd = cfg.fullCmd;
+      const eligible =
+        !fail.length &&
+        headTree === combinedTree &&
+        cfg.reuseFull &&
+        loadProjectConfigFromGitObject(
+          repoRoot,
+          baseSha + ":.devnorm/config.json",
+        )?.reuseFull;
+      const r = fullCheck(
+        eligible
+          ? {
+              cwd: repoRoot,
+              dir: isoDir,
+              base: baseSha,
+              head: headSha,
+              tree: combinedTree,
+              cmd,
+              stateDir: opts.stateDir,
+              reconcile: !!opts.candidateSha,
+            }
+          : null,
+        () => runCmdInDir(cmd, isoDir),
+      );
+      verification = {
+        status: r.status,
+        elapsedMs: r.elapsedMs,
+        reason: r.reason,
+        digest: r.digest,
+      };
       if (r.exit !== 0) {
         fail.push(`fullCmd exit=${r.exit}: ${r.stderr}`);
         if (cfg.fixCmd) fixHint = cfg.fixCmd.join(" ");
@@ -294,6 +490,8 @@ export function gateIntegrate(opts: {
     baseSha,
     headSha,
     combinedTree,
+    fullCheck: verification ?? { status: "not_run" },
+    delivery,
     fixHint,
     fail,
     uncovered,
@@ -309,9 +507,26 @@ export function gatePush(opts: {
   remote?: string | undefined;
   readbackRef?: string | undefined;
   expectedSha?: string | undefined;
+  prePush?: boolean | undefined;
+  prePushStdin?: string | undefined;
   stateDir?: string | undefined;
 }) {
   const remote = opts.remote ?? "origin";
+  if (
+    Boolean(opts.readbackRef) !== Boolean(opts.expectedSha) ||
+    (opts.prePush && (opts.expectedSha || opts.readbackRef))
+  )
+    return {
+      ok: false,
+      gate: "push",
+      fail: ["pair --readback-ref with --expected-sha after push"],
+    };
+  const fullChecks: {
+    ref: string;
+    status: string;
+    elapsedMs: number;
+    exit: number;
+  }[] = [];
   const sentinel = guardPushSentinel(opts.cwd, { stateDir: opts.stateDir });
   if (sentinel.ok) {
     return {
@@ -331,30 +546,282 @@ export function gatePush(opts: {
       ],
     };
   }
+
+  if (opts.prePush) {
+    let rawLines = opts.prePushStdin;
+    if (rawLines === undefined) {
+      if (process.stdin.isTTY) {
+        return {
+          ok: false,
+          gate: "push",
+          fail: ["pre-push-requires-stdin-refs"],
+        };
+      }
+      rawLines = readFileSync(0, "utf8");
+    }
+    const repoRoot = resolveGitRepoRoot(opts.cwd) ?? opts.cwd;
+    const headCfgFallback = loadProjectConfigFromGitObject(
+      repoRoot,
+      "HEAD:.devnorm/config.json",
+    );
+    const targetFail: string[] = [];
+    const targetUncovered: string[] = [];
+    for (const line of rawLines.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.split(/\s+/);
+      if (parts.length < 4) {
+        targetFail.push(`invalid-pre-push-line:${trimmed}`);
+        continue;
+      }
+      const localSha = parts[1]!;
+      const localRef = parts[0]!;
+      const remoteRef = parts[2]!;
+      const remoteSha = parts[3]!;
+      if (!remoteRef.startsWith("refs/heads/")) continue;
+      const remoteBranch = remoteRef.slice("refs/heads/".length);
+
+      const remoteShaIsZero = /^0+$/.test(remoteSha);
+      const localShaIsZero = /^0+$/.test(localSha);
+      const remoteExistsLocally =
+        !remoteShaIsZero &&
+        git(["cat-file", "-e", `${remoteSha}^{commit}`], { cwd: repoRoot })
+          .code === 0;
+
+      // Load trusted policy strictly from committed git objects (prefer remoteSha > localSha > HEAD; never mutable worktree)
+      const remoteCfg = remoteExistsLocally
+        ? loadProjectConfigFromGitObject(
+            repoRoot,
+            `${remoteSha}:.devnorm/config.json`,
+          )
+        : null;
+      const localCfg = !localShaIsZero
+        ? loadProjectConfigFromGitObject(
+            repoRoot,
+            `${localSha}:.devnorm/config.json`,
+          )
+        : null;
+      // Target branch protection takes the union of remote and local committed targetBranches
+      // so upgrading from a pre-targetBranches config enforces fullCmd on the very first push,
+      // while removing a target branch locally cannot weaken an existing remote policy.
+      // Execution commands remain anchored to trusted remoteCfg first (fallback localCfg only if remote lacks fullCmd).
+      const targetBranches = Array.from(
+        new Set([
+          ...(remoteCfg?.targetBranches ?? []),
+          ...(localCfg?.targetBranches ?? []),
+          ...(!remoteCfg && !localCfg
+            ? (headCfgFallback?.targetBranches ?? [])
+            : []),
+        ]),
+      );
+      if (!remoteShaIsZero && !remoteExistsLocally) {
+        targetFail.push(
+          "missing-remote-base-object:" + remoteSha + " (fetch remote history)",
+        );
+        continue;
+      }
+      if (!targetBranches.includes(remoteBranch)) continue;
+      const effectiveFullCmd =
+        remoteCfg?.fullCmd ??
+        localCfg?.fullCmd ??
+        (!remoteCfg && !localCfg ? headCfgFallback?.fullCmd : undefined);
+      const effectiveAllowFile =
+        remoteCfg?.allowFile ??
+        localCfg?.allowFile ??
+        (!remoteCfg && !localCfg ? headCfgFallback?.allowFile : undefined);
+
+      if (localShaIsZero) {
+        targetFail.push(`cannot-delete-target-branch:${remoteRef}`);
+        continue;
+      }
+
+      // Enforce unified review & formal-task obligations on pushed target commit (read-only)
+      const pushedTreeRes = git(["rev-parse", `${localSha}^{tree}`], {
+        cwd: repoRoot,
+      });
+      if (pushedTreeRes.code === 0 && pushedTreeRes.stdout.trim()) {
+        const pushedTree = pushedTreeRes.stdout.trim();
+        // Git can report HEAD, a revision expression or a raw SHA instead of the branch.
+        const branchRefs = gitOrThrow(
+          [
+            "for-each-ref",
+            "--points-at",
+            localSha,
+            "--format=%(refname)",
+            "refs/heads/",
+          ],
+          { cwd: repoRoot },
+        )
+          .trim()
+          .split("\n")
+          .filter(Boolean);
+        const current = git(["rev-parse", "--verify", "HEAD"], {
+          cwd: repoRoot,
+        });
+        if (!current.code && current.stdout.trim() === localSha)
+          branchRefs.push("HEAD");
+        const evidence = evaluateDelivery({
+          sourceRef: [...new Set([localRef, ...branchRefs])],
+          cwd: repoRoot,
+          candidateTree: pushedTree,
+          candidateHeadSha: localSha,
+          baseSha: !remoteShaIsZero && remoteExistsLocally ? remoteSha : null,
+          requireReview: false,
+          stateDir: opts.stateDir,
+        });
+        targetFail.push(...evidence.failures, ...evidence.missing);
+      } else targetFail.push("invalid-pushed-tree:" + localSha);
+
+      // Enforce test-guard on pushed target range (fail closed if remoteSha is non-zero yet missing locally, e.g. shallow clone)
+      if (!remoteShaIsZero) {
+        if (!remoteExistsLocally) {
+          targetFail.push(
+            `missing-remote-base-object:${remoteSha} (fetch remote history before pushing to target ${remoteRef})`,
+          );
+        } else {
+          const guard = runGitTestGuard({
+            cwd: repoRoot,
+            mode: "range",
+            base: remoteSha,
+            head: localSha,
+            allowFile: effectiveAllowFile,
+          });
+          targetFail.push(...guardFailures(guard));
+        }
+      } else {
+        targetUncovered.push(
+          `new-target-branch-without-remote-base:${remoteRef}`,
+        );
+      }
+
+      if (!effectiveFullCmd) {
+        targetFail.push(
+          `missing-fullCmd-for-target-push:${remoteRef} (configure fullCmd in .devnorm/config.json)`,
+        );
+        continue;
+      }
+      const isoDir = materializeTreeIsolated(repoRoot, localSha);
+      try {
+        const started = performance.now();
+        const r = runCmdInDir(effectiveFullCmd, isoDir);
+        fullChecks.push({
+          ref: remoteRef,
+          status: "executed",
+          elapsedMs: Math.round(performance.now() - started),
+          exit: r.exit,
+        });
+        if (r.exit !== 0) {
+          targetFail.push(
+            `target-push-fullCmd-failed(${remoteRef}) exit=${r.exit}: ${r.stderr}`,
+          );
+        }
+      } finally {
+        rmSync(isoDir, { recursive: true, force: true });
+      }
+    }
+    if (targetFail.length > 0) {
+      return {
+        ok: false,
+        gate: "push",
+        remote,
+        fullChecks,
+        fail: targetFail,
+        uncovered: targetUncovered,
+      };
+    }
+    if (targetUncovered.length > 0 && !opts.readbackRef) {
+      return {
+        ok: true,
+        gate: "push",
+        remote,
+        sentinelActive: false,
+        fullChecks,
+        readback: "not_requested",
+        uncovered: targetUncovered,
+      };
+    }
+  }
+
   if (opts.readbackRef) {
-    const ls = git(["ls-remote", remote, opts.readbackRef], { cwd: opts.cwd });
+    const plain = opts.readbackRef.replace(/\^\{\}$/, "");
+    if (
+      !/^[a-f0-9]{40}$/.test(opts.expectedSha ?? "") ||
+      !/^refs\/(heads|tags)\//.test(plain) ||
+      (opts.readbackRef !== plain && !plain.startsWith("refs/tags/")) ||
+      git(["check-ref-format", plain], { cwd: opts.cwd }).code !== 0
+    )
+      return { ok: false, gate: "push", fail: ["invalid-readback-ref-or-sha"] };
+    const pushTarget = resolvePushRemoteUrl(opts.cwd, remote);
+    if (!pushTarget.ok) {
+      return {
+        ok: false,
+        gate: "push",
+        status:
+          pushTarget.error === "multiple-push-urls-unsupported"
+            ? "rejected"
+            : "unknown",
+        remote,
+        fail: [pushTarget.error],
+      };
+    }
+    const ls = git(["ls-remote", pushTarget.url, opts.readbackRef], {
+      cwd: opts.cwd,
+    });
     if (ls.code !== 0) {
       return {
         ok: false,
         gate: "push",
         status: "unknown",
-        fail: [`ls-remote failed: ${ls.stderr.trim()}`],
+        fail: ["ls-remote failed: inspect the configured push destination"],
       };
     }
-    const line = ls.stdout.trim().split("\n")[0] ?? "";
-    const actualSha = line.split(/\s+/)[0] ?? "";
-    const matched = opts.expectedSha
-      ? actualSha === opts.expectedSha
-      : Boolean(actualSha);
+    const lines = ls.stdout
+      .trim()
+      .split("\n")
+      .map((l) => l.split("\t"))
+      .filter(([, name]) => name === opts.readbackRef);
+    const actualSha = lines.length === 1 ? lines[0]![0] : "";
+    const matched = actualSha === opts.expectedSha;
     return {
       ok: matched,
       gate: "push",
       status: matched ? "confirmed" : "mismatch",
       remote,
+      readback: matched ? "confirmed" : "mismatch",
       ref: opts.readbackRef,
       actualSha,
       expectedSha: opts.expectedSha ?? null,
     };
   }
-  return { ok: true, gate: "push", remote, sentinelActive: false };
+  return {
+    ok: true,
+    gate: "push",
+    remote,
+    sentinelActive: false,
+    ...(fullChecks.length && { fullChecks }),
+    readback: "not_requested",
+  };
+}
+
+// Only the single-pair (non-stdin) invocation reports a content conflict as exit 1.
+export function mergeTreeFor(cwd: string, base: string, head: string) {
+  return mergeTreeResult(
+    git(["merge-tree", "--write-tree", base, head], { cwd }),
+  );
+}
+
+export function mergeTreeResult(result: ReturnType<typeof git>) {
+  const { code, stdout, stderr } = result;
+  const tree = stdout.trim().split("\n")[0]!;
+  if (code === 0 && /^[a-f0-9]{40}$/.test(tree)) return { tree };
+  const detail = (stderr.trim() || stdout.trim() || "missing tree").slice(
+    0,
+    512,
+  );
+  return {
+    error:
+      code === 1
+        ? "merge-conflict: " + detail
+        : `git merge-tree --write-tree exit=${code}: ${detail}`,
+  };
 }

@@ -17,6 +17,7 @@
     "build": "bun --no-install scripts/kit/cli.ts build",
     "verify": "bun --no-install scripts/kit/cli.ts verify",
     "verify:quick": "bun --no-install scripts/kit/cli.ts verify --affected",
+    "verify:tree": "bun --no-install scripts/kit/cli.ts verify --tree-only",
     "release": "bun --no-install scripts/kit/cli.ts release",
     "verify-kit": "bun --no-install scripts/kit/cli.ts verify-kit",
     "vendor:status": "bun --no-install scripts/kit/cli.ts vendor:status",

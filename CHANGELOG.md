@@ -1,5 +1,11 @@
 # Changelog
 
+## 未发布
+
+- 预览 Kit 随技能提供命令能力清单，补充中英文选卡、宿主配置和登记恢复指引。
+- `dn handoff` 只读核对原任务和各端回执。`report check --require-pass` 可供脚本判定。
+- 账本 v7 支持按目标认领。升级前停止旧写入器，保留备份。快进核销可选择复用可信执行器的全检结果，默认关闭。
+
 ## 1.4.0 (2026-12-11)
 
 新增周期性架构体检调度与 `HealthInv` 原子账本命令 `dn health`，以及显式按需能力包 `devnorm-health`（补齐入场 `devnorm-adopt`、交接 `devnorm-recall`、演进 `devnorm-health` 三阶段显式能力包闭环；全量向下兼容 `1.3.x`，日常路由与 12 张阶段微卡片 Token 零增长）：

@@ -1,7 +1,5 @@
 # DevNorm
 
-> Lean 4 形式化验证开发标准、确定性 `dn` Harness CLI 与亚秒级可重算 Agent 能力包（全包约 `2.5k tokens`）。
-
 [English](README.md) | 简体中文
 
 [![Verify](https://github.com/samuelj1519/devnorm/actions/workflows/verify.yml/badge.svg)](https://github.com/samuelj1519/devnorm/actions/workflows/verify.yml)
@@ -9,71 +7,78 @@
 [![DevNorm Kit](https://img.shields.io/github/v/release/samuelj1519/devnorm-kit?label=devnorm-kit)](https://github.com/samuelj1519/devnorm-kit/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-DevNorm 是一套面向个人与小团队的 **Model + Harness** 协作开发规范。人负责目标、产品承诺与授权；确定性规则由形式化内核与 `dn` Harness 强制执行；模型只在授权范围内按需读取极简微卡片并做出工程判断。
+DevNorm 为个人和小团队提供与编程 Agent 协作的开发标准。人负责确定目标和授权。命令行工具 `dn` 对任务分级、保护已有测试，并按准确的 Git 对象核对候选证据。正式任务由非作者独立复核。
 
-本仓库维护标准正文、形式化规格内核、`dn` Harness CLI 与交付包编译器；面向 AI Agent 的可安装能力包发布在独立纯编译投影仓库 **[DevNorm Kit](https://github.com/samuelj1519/devnorm-kit)**（全包约 `2.5k tokens`，支持 **Codex、Antigravity `agy`、Grok、Claude Code、Cursor 与 `omp`**，任何人可在 1 秒内从源码标签重算验证）。
-
-```text
-spec/（Lean 4 Core：22 定理零 sorryAx + 4 个 TLA+ 并发协议 27/27 TLC 通过）
-  ├──► spec/generated/ + spec.lock.json ──► 自动同步 standard/*.md 生成条款块
-  ├──► src/dn/（单文件零依赖 CLI + SQLite WAL + 跨宿主 Git hooks）
-  └──► src/kit/build.ts（< 200 ms）──► devnorm-kit（1 路由 + 12 微卡片 + bin/dn）
-                                         └── verify-kit <tag>（< 1 s 逐字节重算验真）
-```
+本仓库维护[标准正文](standard/README.md)、Lean 4 与 TLA+ 模型、CLI 和编译工具。日常使用请安装 [DevNorm Kit](https://github.com/samuelj1519/devnorm-kit)。Kit 由源码标签生成，内含技能和可独立执行的 `dn`。
 
 ## 快速开始
 
-### 安装 Agent 能力包（推荐）
+准备 Git 和 `.bun-version` 指定的 Bun。可以用以下命令安装共享技能，也可把已验证的 Kit 标签下 `skills/` 中的技能目录复制到宿主技能目录。
 
 ```sh
 npx skills add samuelj1519/devnorm-kit -g
+export PATH="$HOME/.agents/skills/devnorm/bin:$PATH"
+command -v dn
+dn --version
 ```
 
-开启 `dn` CLI 与跨宿主 Git 硬门禁（需本机已有 Bun，见 `.bun-version`）：
+核对安装路径、版本和实际宿主加载情况。适用宿主包括 Codex、Antigravity（`agy`）、Grok、Claude Code、Cursor 和 `omp`。Git 钩子与可选的宿主钩子分别验证。试用未发布功能时，请在源码仓库生成独立预览，核对随包命令。
 
 ```sh
-chmod +x ~/.agents/skills/devnorm/bin/dn
-mkdir -p ~/.local/bin && ln -sf ~/.agents/skills/devnorm/bin/dn ~/.local/bin/dn
-dn init --quick "bun run verify:quick" --full "bun run verify"
-# 可选：分离极速只读提交检查、一键自愈与跨宿主角色档位：
-# dn init --commit "bun run format:check" --fix "bun run format:write" --quick "bun run verify:quick" --full "bun run verify" --role-review deep
+KIT=$(mktemp -d)
+bun run build --dirty --out "$KIT"
+SKILL="$KIT/skills/devnorm"
+"$SKILL/bin/dn" capabilities --json --expect "$SKILL/capabilities.json"
 ```
 
-如需离线安装或严格锁定 Git 标签，也可使用 `git clone --branch v1.4.0 --depth 1 https://github.com/samuelj1519/devnorm-kit.git` 手动复制 `skills/` 到 `~/.agents/skills/`。
+确认退出 0 且 `ok=true`，下文的 `dn` 均使用已核对的 `"$SKILL/bin/dn"`。版本号可能相同。能力不匹配时停止写入，保留账本并恢复完整的可信包。
 
-### 阅读与维护本仓库
+### 接入项目
 
-| 目标 | 入口 |
+在目标仓库运行 `dn audit --format md`，先核对现有钩子和项目批准的检查。检查须能在无 `.git` 的隔离树中离线、无交互运行。以下示例假定项目已批准用 `bun test` 执行快检和全量检查。
+
+```sh
+dn init --project-id demo --state-dir "$HOME/.local/state/devnorm/demo" \
+  --target-branch main --quick "bun test" --full "bun test"
+dn audit --probe
+```
+
+按项目替换稳定 ID、独立的仓外账本目录、目标分支和检查命令。已有配置用 `--update-config` 更新指定字段。替换自管钩子前须取得授权。开始示例任务前，先按项目流程把获批的 `.devnorm/config.json` 纳入目标基线。升级前停用旧写入器，保留账本和备份。登记过的账本丢失时先恢复原关联。未登记的临时状态无法保证跨重启或跨克隆延续。
+
+### 执行任务
+
+- 影响已知、有界可恢复，且保持原契约、核心流程与关键保证时，可运行 `dn route --task "修正文案错字" --direct`。独立确认结果，暂存预期文件，再执行 `dn guard tests` 和 `dn gate commit`。
+- 改动核心流程时，先在任务分支准备方案，执行 `dn route --task "修改结算流程" --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`。需要远端交付时加 `--remote origin`。核对任务 ID 和方案摘要。仅传事实做分级不会登记任务。
+- 阅读返回的卡片。需要前审时，取得非作者批准后再开始实现。固定 T1 的准确候选，完成独立复核与目标检查后，按实际落地结果核销。方案、基线或候选变化时重新取得适用证据。无参 `dn gate push` 只检查本地哨兵。
+- 预览版可用 `--area ui,tdd` 和 `--language zh` 指明领域及目标语言。影响生产时传 `--production` 并补齐风险事实，不能与 `--direct` 同用。
+- 续办时先查 `dn handoff --task T1 --format json`，核对登记、方案摘要和下一步。脚本在 `dn report check` 后加 `--require-pass`，仅在 `deliveryVerdict=pass` 时返回 0。目标回执、部署、用户验收与收益分别核实。
+
+完整命令见[项目接入模板](templates/项目接入.md)和 [Kit 操作示例](kit/templates/README.md.tmpl)。已安装的 Kit 以所选标签对应的版本为准。
+
+## 模型与实现
+
+| 位置 | 职责 |
 | --- | --- |
-| 阅读开发标准（6 份核心文档） | [标准首页](standard/README.md) |
-| 查看 Lean 4 证明的路由决策表与规则内核 | [路由决策表](spec/generated/decision.md) · [Lean 4 内核](spec/DevNormSpec/Task.lean) |
-| 为项目接入标准与模板（3 份极简模板） | [项目准备](standard/2-任务与协作流程.md#21-项目准备与有界派工) · [接入模板](templates/项目接入.md) |
-| 查看架构重构前置设计评审记录 | [前置设计评审记录](docs/architecture/prior-review-redesign.md) |
+| [开发标准](standard/README.md)与[正式任务单](templates/正式任务单.md) | 明确职责、授权边界、恢复与验收方式 |
+| [Lean 4](spec/DevNormSpec/Task.lean) | 证明[路由决策](spec/generated/decision.md)与任务不变量，导出规则块和[门禁表](spec/generated/gates.json) |
+| [TLA+](spec/protocols/ReleaseRefs.tla) | 在有限模型内检验并发和丢回执协议，移除指定守卫后核查反例 |
+| `src/dn/`、`src/guard/` | 单文件 CLI、Git 钩子、隔离检查和本地 SQLite 证据。用实际 CLI 和测试运行器核对模型与实现 |
+| `kit/`、`evals/` | 主路由、12 张阶段卡片及显式技能 `devnorm-adopt`、`devnorm-recall` 和 `devnorm-health`。离线估算只反映文本预算 |
+| `src/kit/` | 确定性编译、按准确输入验证、仓内原子更新与两端分别回读 |
 
-## 核心架构
+## 维护本仓库
 
-| 组件 | 路径 | 职责与保障 |
-| --- | --- | --- |
-| **精炼开发标准与模板** | `standard/`、`templates/` | 6 份核心文档 + 3 份模板，覆盖确定性阶梯、4 层反馈环、方案拷问、垂直切片、diff 去水、死代码清理、AST codemod、性质/差分测试与 Evidence Review |
-| **Lean 4 SSOT + TLA+ 协议** | `spec/`、`spec.lock.json` | 22 条 Lean 4 Core 定理（`-DwarningAsError=true`、零 `sorryAx`）、64/64 路由穷举、8 条条款自动同步、4 个并发 TLA+ 协议（`27/27` TLC + 守卫变异通过） |
-| **`dn` 确定性 Harness** | `src/dn/`、`src/guard/` | 单文件零依赖 CLI（约 530 KB）：`init`、`audit`、`route`、`explain`、`candidate`、`review`、`guard tests`、`gate`、`budget`、`handoff`、`health`、`report`、`hook` |
-| **极简微卡片与 Eval 套件** | `kit/`、`evals/`、`tests/` | 1 个主路由（193 tokens）+ 12 张阶段微卡片（每张 ≤ 250 tokens）+ 3 个显式技能（`devnorm-recall`、`devnorm-adopt`、`devnorm-health`）；内置 Lean↔TS、TLA↔SQLite 差分测试、PBT 与 10 场景 `eval:kit` |
-| **内存编译器与可重算发布** | `src/kit/` | 亚秒级内存构建、按 Git tree 缓存的全量验证、Git plumbing + CAS 原子发布与 `< 1 s` `verify-kit` 重算校验 |
+使用 `bun install --frozen-lockfile` 准备锁定依赖。工具要求、固定合入前旧基线、发布预演、授权执行和恢复见[贡献约定](CONTRIBUTING.md)。
 
-## 核心维护命令
+| 目标 | 命令 |
+| --- | --- |
+| 校验锁定产物、规则块、链接与卡片预算 | `bun run check:standard` |
+| 使用固定工具链重新证明并审计 Lean 规格 | `bun run spec:build` |
+| 使用 Java 与固定摘要的 jar 检查 TLA+ 协议和变异 | `bun run spec:protocols` |
+| 检查场景路由、卡片和规则覆盖、文本预算 | `bun run eval:kit` |
+| 查看当前构建大小、摘要与预算估算 | `bun run build --dirty` |
+| 按改动范围快检 | `bun run verify:quick` |
+| 合入或发布前验证准确组合 | `bun run verify --guard-base "$BASE_SHA" --version "$VERSION"` |
+| 从源码标签重建并核对 Kit 标签 | `bun run verify-kit "v$VERSION" --kit ../devnorm-kit` |
 
-| 目标 | 命令 | 说明 |
-| --- | --- | --- |
-| 纯文档与锁一致性检查（仅需 Bun） | `bun run check:standard` | `< 50 ms`，校验 `spec.lock.json`、生成条款块、微卡片预算与全部链接锚点 |
-| 编译 Lean 4 定理并重新导出 SSOT | `bun run spec:build` | 需已安装的固定版 `lake`，零 `sorryAx` 审计，增量 1–4 s |
-| 运行 4 个并发 TLA+ 协议与变异检查 | `bun run spec:protocols` | 需已安装的 `java`（如 `mise use -g java@temurin-25`）与固定 SHA 的 `tla2tools.jar`（`TLA2TOOLS` 或 `~/.cache/devnorm/tla2tools.jar`），仅协议变更时按需运行 |
-| 运行微卡片路由与预算 Eval 套件 | `bun run eval:kit` | `< 20 ms`，校验 10 个高危场景、12/12 卡片与 8/8 规则覆盖及 Token 上限 |
-| 亚秒级内存构建交付包预览 | `bun run build --dirty --out /tmp/kit` | `< 200 ms`，输出含零依赖 `bin/dn` 与约 `2.5k tokens` 微卡片的完整包 |
-| 按受影响范围快检 / 全量验证 | `bun run verify:quick` / `bun run verify` | 含标准、测试守卫、构建断言、类型、格式、差分/性质测试与 Eval |
-| 一键双仓发布（源码 → `devnorm-kit`） | `bun run release vX.Y.Z --kit ../devnorm-kit` | Git plumbing + CAS 更新 + 附注/签名标签 + 原子推送 + `ls-remote` 回读 |
-| 独立数学重算验证任意 Kit 标签 | `bun run verify-kit vX.Y.Z --kit ../devnorm-kit` | `< 1 s` 重算 `Kit == build(sourceTag)`，无需信任发布者手写收据 |
-
-## 文档与许可说明
-
-- 贡献约定：[CONTRIBUTING.md](CONTRIBUTING.md) · 安全策略：[SECURITY.md](SECURITY.md) · 更新日志：[CHANGELOG.md](CHANGELOG.md)
-- 本仓库自有内容采用 [MIT](LICENSE) 许可，第三方许可与上游来源声明随包完整保留在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[架构前审](docs/architecture/prior-review-redesign.md) · [安全策略](SECURITY.md) · [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

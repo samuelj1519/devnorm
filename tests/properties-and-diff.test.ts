@@ -179,6 +179,7 @@ describe("Differential Testing: Dispatch.tla reference model ↔ SQLite dn budge
         });
         expect(initRes.ok).toBe(true);
 
+        const eventAmounts = new Map<string, number>();
         for (let step = 0; step < 15; step++) {
           const action = pick(rng, [
             "topup",
@@ -190,9 +191,11 @@ describe("Differential Testing: Dispatch.tla reference model ↔ SQLite dn budge
           ] as const);
 
           if (action === "topup") {
-            // Intentionally reuse some eventIds to test idempotency
+            // Intentionally reuse some eventIds (with identical payload) to test idempotency
             const eventId = `top-${trace}-${Math.floor(rng() * 5)}`;
-            const amount = 1 + Math.floor(rng() * 3);
+            const amount =
+              eventAmounts.get(eventId) ?? 1 + Math.floor(rng() * 3);
+            eventAmounts.set(eventId, amount);
             const authBefore = ref.authorized;
             const res = topupBudget({
               cwd: tmp,

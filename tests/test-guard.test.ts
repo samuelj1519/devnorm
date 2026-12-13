@@ -214,6 +214,7 @@ describe("comment/string-stripped token test-guard (4 rules + anti-bypass)", () 
           ],
         }),
       );
+      gitOrThrow(["add", "allow.json", "review.md"], { cwd: tmp });
       const allowed = runGitTestGuard({
         cwd: tmp,
         mode: "staged",
