@@ -1,18 +1,16 @@
 ---
 id: prior-review
 rules: [prior-design-review, simple-route]
-sources: [standard/2-任务与协作流程.md]
-synced: 2.0.0
+sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
+synced: 2.1.0
 ---
 # Prior design review
 
-Pause work affecting core flows, commitments, authority, shared writes, data integrity, migration, recovery or irreversible effects. Investigate unknowns read-only.
+Pause changes to core flows, commitments, authority or trust, shared writes or ordering, data integrity, migration, recovery or irreversible effects. Investigate unknowns read-only. A fresh non-author reviews the exact registered plan, architecture, applicable models and tests.
 
-A fresh non-author checks the registered plan, architecture, models and tests.
+1. Does the task fit user needs and product principles?
+2. Are assumptions, trade-offs and approvals supported? Challenge rejected designs, rule conflicts and costs shifted to later steps.
+3. Trace allow, deny, failure and recovery to the final effect. For shared work separate capacity, wait limits and result ownership.
+4. Check every critical behavior against independent expectations, setup, event order, entrypoint, target and stage. Contrast ambiguous cases. Who stays unaffected?
 
-1. Confirm the task and product principles.
-2. Verify assumptions, owner approvals and alternatives.
-3. Check allow, deny, failure and recovery at the final writer. For shared work separate capacity, wait limits and result ownership.
-4. Check each critical path's setup, action, entrypoint, stage and independent expectation. For ambiguity or shared state contrast two cases. Who stays unaffected?
-
-After all pass run `dn review prior --task T1 --plan-file plan.md --author A --reviewer D --verdict PASS`. For sets substitute the registered `--plan-set`. Confirm `recorded: true` and `PASS`. Record failures with `FAIL`. Register and review changed or unbound plans. Resolve gaps before starting.
+Only after all four pass run `dn review prior --task T1 --plan-file plan.md --author A --reviewer D --verdict PASS`. For sets substitute the registered `--plan-set plan.json`. Match revision, digest, `recorded: true` and `PASS`. Record failures with `FAIL`. Register and review changed or unbound plans. Hold dependent work until gaps close.

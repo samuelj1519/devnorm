@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "toolchain": "leanprover/lean4:v4.19.0",
   "tla2toolsSha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
-  "kernelTreeHash": "f5a26fa57b0bcd461ef6299950556b133c38ca8a7ef7954c34b40a2c51d62be5",
+  "kernelTreeHash": "db0026e609a95de674d0b2771413a3a4497af6b5ae7745e0c20f3e77f74b300d",
   "protocolsTreeHash": "0f795d2e15540c30a89fbb4a71f104218d020f89b99e4ae04d9e810a873d6bce",
   "outputs": {
     "spec/generated/decision.md": "08e2cdc6a8045c5be8fd5e400bf06e5759cab65e017c2bd1dfd0f4f3e37c8b4c",
     "spec/generated/gates.json": "22186d7b41c67cd4bb9e935a7d8ea9a6b1c584f5b19a285ea7f18ae649486f39",
-    "spec/generated/spec.json": "0e888f29a21857744014226025b2c1d503a649b1cace0ca93eb49fe2d4794c0d",
+    "spec/generated/spec.json": "39990cda9584a340164c66e788fc5cc8a711c81926b61847ae33b722e78d3e82",
     "spec/protocols/Dispatch.cfg": "45362d75f8171f9a240541f4d438d2dd7792aa7608822ca3635b36ac3623a7b0",
     "spec/protocols/InputGate.cfg": "66ffc58187cbfc849c4592f7f0e3ee476b6bbb1174ba9158afb2f3c62878131d",
     "spec/protocols/ReleaseRefs.cfg": "0ef2e379b3d47af95b60863ce26d199fd06423fff28bcbf694f4fbcae7a89a64",
@@ -15,12 +15,12 @@
   },
   "ruleBlockHashes": {
     "simple-route": "c9eac870cf787974c7071a99c00c23ba6c6ab653ae22bbde28ca128d8f194462",
-    "prior-design-review": "cca12fb9b6dca613ad3a36cfdd9249237c558c2f6ade0bb169523601596f285d",
-    "test-protection": "a4c5995c201b565ba09fcb0b534e4fda9e739dd278b16a1d9fe46f9b50c966c7",
+    "prior-design-review": "afb745c7eb8e698d9cdbab3f1f08aabd3381e6ee0a8b0f0f0688370f1cdbe056",
+    "test-protection": "4dff726aed0b9efd3db7c691dd3a7dae47839bb4b9e9eda4c5dd0f48ef52b2e9",
     "formal-review-gate": "b151b8b71143787ebcd87797b5c2e1fe5fa674ad595594777b0d8c052b6c4f7d",
     "integration-trusted-full": "7970aa2d46f44b4b2f375d65178af3af62bf0b49d3d4a91b77c984a4d947df48",
     "production-recovery": "9dfcceffe32ee5afe5b03c6321670dbc4c086d5f19dbbe6bcd130b2909a046d6",
     "git-delivery": "cad757830cce95ec1ccac5d408184224b09e0aa35cb64c6ae9a5a4718f3aa8f0",
-    "bounded-dispatch": "3700c57731ce18d9ff6c0ea479a0e1bd586a85a531db9f1281fadb31256fc7ee"
+    "bounded-dispatch": "15884ea5256b10ac4028cc278b9d497fa768c10781f0b7c5af807ec9e9c3bfdf"
   }
 }

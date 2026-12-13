@@ -213,7 +213,12 @@ export function selectAffectedTests(rootDir: string, base: string): string[] {
       tests.add("./tests/model-binding.test.ts");
       tests.add("./tests/properties-and-diff.test.ts");
     }
+    if (/^(src\/dn\/|spec\/)/.test(f)) {
+      tests.add("./tests/behavior-acceptance.test.ts");
+      tests.add("./tests/stage-handoff.test.ts");
+    }
     if (f.startsWith("src/guard/")) {
+      tests.add("./tests/exception-evidence.test.ts");
       tests.add("./tests/guard-rename.test.ts");
       tests.add("./tests/test-guard.test.ts");
       tests.add("./tests/guard-semantic.test.ts");
@@ -254,6 +259,7 @@ export function selectAffectedTests(rootDir: string, base: string): string[] {
       f.startsWith("kit/") ||
       f.startsWith("vendor/")
     ) {
+      tests.add("./tests/kit-guidance.test.ts");
       tests.add("./tests/kit-build-release.test.ts");
       tests.add("./tests/release-properties.test.ts");
       tests.add("./tests/reliability-r5.test.ts");
@@ -266,6 +272,7 @@ export function selectAffectedTests(rootDir: string, base: string): string[] {
       tests.add("./tests/eval-kit.test.ts");
     }
     if (f.startsWith("scripts/eval/")) {
+      tests.add("./tests/eval-cost.test.ts");
       tests.add("./tests/context-pilot.test.ts");
       tests.add("./tests/eval-trace.test.ts");
       tests.add("./tests/eval-sandbox.test.ts");

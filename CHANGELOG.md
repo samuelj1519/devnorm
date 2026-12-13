@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 (2026-12-13)
+
+- Compare architecture alternatives against real constraints. Plan independent checks for critical outcomes, recovery and unaffected state.
+- Optionally map behaviors to mandatory checks within one stage and target. Existing plans keep their semantics. Upgrade the complete Kit before using mappings. Restore the matching CLI and original plan on rollback.
+- Use current-stage cards and opt-in brief receipts. Preserve approvals, outstanding actions and full evidence. Review exact test replacement evidence.
+- Report estimated text growth separately from verified behavior and measured cost per strict success. No new runtime dependency or ledger migration.
+
 ## 2.0.1 (2026-12-13)
 
 - 修复 2.0.0 源码仓在干净环境中的两处验证失败。Git 钩子可使用固定的源码入口，无需预装全局 dn。根目录的依赖链接与实体目录均被忽略，其他未跟踪文件仍可检出。Kit 使用规则与 2.0.0 一致。

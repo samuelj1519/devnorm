@@ -28,6 +28,7 @@ import {
 import { SpecIrSchema, SpecLockSchema } from "../spec/schema.ts";
 import {
   estimateTokens,
+  referenceTokens,
   loadAndValidateExplicitSkills,
   loadAndValidateKitCards,
 } from "./cards.ts";
@@ -57,6 +58,7 @@ export interface KitBuildResult {
     routerTokens: number;
     cardCount: number;
     maxCardTokens: number;
+    tokenDelta: Record<keyof typeof referenceTokens, number>;
     explicitSkillCount: number;
   };
 }
@@ -459,7 +461,7 @@ export async function buildKit(
     files.set(rel, { bytes, mode });
   };
 
-  // 1. Main skill `skills/devnorm/` (ultra-lean router + 12 cards + `bin/dn` + unlinked notices)
+  // 1. Main skill `skills/devnorm/` (router + stage cards + `bin/dn` + unlinked notices)
   put("skills/devnorm/SKILL.md", toBytes(routerRaw), "0644");
   for (const card of cards) {
     // Strip build-time source metadata from shipped card body? Keep minimal compact card body only!
@@ -702,6 +704,7 @@ export async function buildKit(
     }
   }
 
+  const maxCardTokens = Math.max(...cards.map((c) => c.estimatedTokens), 0);
   if (opts.outDir) {
     writeFilesAtomicallyToOutDir(rootDir, opts.outDir, files);
   }
@@ -725,7 +728,15 @@ export async function buildKit(
       agentReachableTokens,
       routerTokens,
       cardCount: cards.length,
-      maxCardTokens: Math.max(...cards.map((c) => c.estimatedTokens), 0),
+      maxCardTokens,
+      tokenDelta: {
+        router: routerTokens - referenceTokens.router,
+        card: maxCardTokens - referenceTokens.card,
+        explicit:
+          Math.max(...explicitCheck.skills.map((s) => s.estimatedTokens), 0) -
+          referenceTokens.explicit,
+        reachable: agentReachableTokens - referenceTokens.reachable,
+      },
       explicitSkillCount: explicitCheck.skills.length,
     },
   };

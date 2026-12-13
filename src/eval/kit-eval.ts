@@ -40,6 +40,7 @@ export interface ScenarioResult {
   loadedCards: string[];
   taskTokens: number;
   maxTaskTokens: number;
+  tokenDelta: number;
   failures: string[];
 }
 
@@ -158,12 +159,6 @@ export function runKitEval(rootDir: string): KitEvalReport {
       }
     }
 
-    if (taskTokens > sc.maxTaskTokens) {
-      failures.push(
-        `token budget exceeded: ${taskTokens} > ${sc.maxTaskTokens}`,
-      );
-    }
-
     results.push({
       id: sc.id,
       ok: failures.length === 0,
@@ -172,6 +167,7 @@ export function runKitEval(rootDir: string): KitEvalReport {
       loadedCards: verdict.cards,
       taskTokens,
       maxTaskTokens: sc.maxTaskTokens,
+      tokenDelta: taskTokens - sc.maxTaskTokens,
       failures,
     });
   }

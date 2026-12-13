@@ -50,10 +50,12 @@ Use your own stable project ID and dedicated directory. For tracked settings, us
 
 - For a known, bounded and reversible change preserving contracts, core journeys and guarantees, use `dn route --task "Correct a typo" --direct`. Verify the outcome independently, stage intended files and run `dn guard tests` and `dn gate commit`.
 - For a core change, prepare the plan on a task branch. Run `dn route --task "Change checkout" --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`. Add `--remote origin` if the task includes remote delivery. Check the task ID and digest. Classification alone leaves the task unregistered.
-- Follow the listed cards. Obtain applicable non-author design approval before coding. Pin the candidate to T1, obtain independent sign-off, run the target gate and reconcile the actual result. Repeat the applicable checks if the plan, base or candidate changes. A bare `dn gate push` checks the local sentinel only.
+- Read `currentCards` together and retain specialist and later cards. Obtain applicable non-author design approval before coding. Pin the candidate to T1, obtain independent sign-off, run the target gate and reconcile the actual result. Repeat the applicable checks if the plan, base or candidate changes. A bare `dn gate push` checks the local sentinel only.
 - With 2.x, incomplete risk facts can exit 2. Supply the missing facts. For a multi-file plan use `--plan-set plan.json` in both registration and prior review. Optionally define mandatory checks and run `dn report check --task T1 --stage candidate --file report.json --require-pass`. See the [upgrade notes](CHANGELOG.md).
 - Use `--area ui,tdd` and `--language zh` to guide card selection. Declare production impact with `--production` and supply risk facts. Omit `--direct` for production.
 - Resume by ID with `dn handoff --task T1 --format json`. Check registration, plan digest and next action before writing. For automation add `--require-pass` to `dn report check` to require `deliveryVerdict=pass`. Check receipts, deployment and user outcomes separately.
+
+The [design and verification plan](docs/architecture/design-and-verification.md) explains architecture decisions and test value. Optionally group mandatory checks with `behaviors` in a plan set. Use the matching CLI and review the original inputs. `route --brief` omits model suggestions and `handoff --task T1 --brief` keeps the decision while trimming history. Omit the flag for full detail. Use `bun scripts/eval/cost.ts runs.jsonl baseline` for offline comparisons including failed attempts.
 
 See the [Kit walkthrough](kit/templates/README.md.tmpl) for complete commands, and the [adoption template](templates/项目接入.md) for existing projects. The installed Kit corresponds to its tag. Use a source preview to try changes that have yet to ship.
 
@@ -65,7 +67,7 @@ See the [Kit walkthrough](kit/templates/README.md.tmpl) for complete commands, a
 | [Lean 4](spec/DevNormSpec/Task.lean) | [Routing decisions](spec/generated/decision.md), task invariants, generated rules and [gate requirements](spec/generated/gates.json) |
 | [TLA+](spec/protocols/ReleaseRefs.tla) | Bounded protocols for concurrency and lost receipts. Mutations check that removing selected guards produces a counterexample. |
 | `src/dn/` and `src/guard/` | Single-file CLI, Git hooks, isolated checks and local SQLite evidence. CLI and runner tests check the mapping to real behavior. |
-| `kit/` and `evals/` | Router, 12 stage cards, explicit `devnorm-adopt`, `devnorm-recall` and `devnorm-health` skills. Offline estimates measure text budgets only. |
+| `kit/` and `evals/` | Router, stage cards, explicit `devnorm-adopt`, `devnorm-recall` and `devnorm-health` skills. Offline estimates track text growth. |
 | `src/kit/` | Deterministic projection, verification bound to exact inputs, atomic updates within each repository and separate readback of both targets |
 
 ## Maintain this repository
@@ -74,10 +76,10 @@ Prepare locked dependencies with `bun install --frozen-lockfile`. See [CONTRIBUT
 
 | Goal | Command |
 | --- | --- |
-| Check locked outputs, rule blocks, links and budgets | `bun run check:standard` |
+| Check locked outputs, rule blocks, links and essential instructions | `bun run check:standard` |
 | Rebuild and audit Lean proofs with the pinned toolchain | `bun run spec:build` |
 | Check affected TLA+ protocols and mutations with Java and the pinned jar | `bun run spec:protocols` |
-| Measure card routing, reachability and text budgets | `bun run eval:kit` |
+| Measure card routing, reachability and estimated text growth | `bun run eval:kit` |
 | Inspect current build size, digest and estimates | `bun run build --dirty` |
 | Run affected checks | `bun run verify:quick` |
 | Verify the exact combination before integration or release | `bun run verify --guard-base "$BASE_SHA" --version "$VERSION"` |

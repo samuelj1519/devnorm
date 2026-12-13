@@ -1,3 +1,5 @@
+import { estimateTokens } from "../src/kit/cards.ts";
+import { approvedCards } from "./kit-contract.ts";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -50,11 +52,32 @@ describe("Sub-second in-memory build, licenses, and two-repo release / verify-ki
     expect(b1.buildHash).not.toContain("-dirty");
     expect(b1.elapsedMs).toBeLessThan(1000);
 
-    // Token & bloat assertions (100x+ reduction on reachable package)
-    expect(b1.stats.routerTokens).toBeLessThanOrEqual(200);
-    expect(b1.stats.cardCount).toBe(12);
-    expect(b1.stats.maxCardTokens).toBeLessThanOrEqual(250);
-    expect(b1.stats.agentReachableTokens).toBeLessThan(4000);
+    const cards = approvedCards.map(
+      (id) => "skills/devnorm/cards/" + id + ".md",
+    );
+    const tokens = (name: string) =>
+      estimateTokens(new TextDecoder().decode(b1.files.get(name)!.bytes));
+    const router = "skills/devnorm/SKILL.md";
+    const explicit = ["adopt", "health", "recall"].map(
+      (id) => "skills/devnorm-" + id + "/SKILL.md",
+    );
+    const reachable = [router, ...cards, ...explicit];
+    expect(
+      [...b1.files.keys()]
+        .filter(
+          (k) =>
+            k.startsWith("skills/") &&
+            k.endsWith(".md") &&
+            !k.endsWith("/THIRD_PARTY_NOTICES.md"),
+        )
+        .sort(),
+    ).toEqual([...reachable].sort());
+    expect(b1.stats.routerTokens).toBe(tokens(router));
+    expect(b1.stats.cardCount).toBe(approvedCards.length);
+    expect(b1.stats.maxCardTokens).toBe(Math.max(...cards.map(tokens)));
+    expect(b1.stats.agentReachableTokens).toBe(
+      reachable.reduce((n, file) => n + tokens(file), 0),
+    );
 
     // Zero raw upstream or provenance.json shipped
     for (const rel of b1.files.keys()) {

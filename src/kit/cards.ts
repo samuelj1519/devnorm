@@ -3,9 +3,35 @@ import path from "node:path";
 import { git } from "../shared/git.ts";
 import type { SpecIr } from "../spec/schema.ts";
 
-export const MAX_ROUTER_TOKENS = 200;
-export const MAX_CARD_TOKENS = 250;
-export const MAX_EXPLICIT_SKILL_TOKENS = 250;
+// Historical estimates for comparison only. They do not measure model usage.
+export const referenceTokens = {
+  router: 200,
+  card: 250,
+  explicit: 250,
+  reachable: 4000,
+};
+
+const requiredGuidance: Record<string, string[]> = {
+  router: [
+    "capabilities --json --expect",
+    "dn handoff --task",
+    "dn route --task",
+    "--direct",
+    "--task-id",
+    "currentCards",
+    "Stop",
+    "incident.md",
+    "dn report check --file",
+  ],
+  design: ["independent expectation", "--plan-set", "taskRoutePersisted=true"],
+  "prior-review": ["non-author", "dn review prior", "--verdict PASS"],
+  implement: ["dn guard tests", "dn candidate pin"],
+  review: ["dn review open", "dn review sign", "dn review handoff"],
+  verify: ["direct result", "not_run"],
+  close: ["dn gate integrate", "dn review reconcile", "--require-pass"],
+  incident: ["original ID", "Never redispatch"],
+  metrics: ["dn budget reserve", "reserved=true"],
+};
 
 export interface ExplicitSkillMeta {
   name: string;
@@ -101,11 +127,6 @@ export function loadAndValidateKitCards(
   }
   const routerRaw = readFileSync(routerPath, "utf8");
   const routerTokens = estimateTokens(routerRaw);
-  if (routerTokens > MAX_ROUTER_TOKENS) {
-    errors.push(
-      `kit/router/SKILL.md exceeds budget: ${routerTokens} > ${MAX_ROUTER_TOKENS} tokens`,
-    );
-  }
   for (const re of FORBIDDEN_SKILL_LINK_PATTERNS) {
     if (re.test(routerRaw)) {
       errors.push(
@@ -128,6 +149,8 @@ export function loadAndValidateKitCards(
     const { meta, body: content } = parseFrontmatter(raw);
     const body = content.trimStart();
     const id = meta.id ?? path.basename(file, ".md");
+    if (file !== id + ".md")
+      errors.push(`kit/cards/${file} must match id ${id}`);
     const rules = parseInlineList(meta.rules);
     const sources = parseInlineList(meta.sources);
     const tokens = estimateTokens(body);
@@ -139,11 +162,6 @@ export function loadAndValidateKitCards(
         .some((line) => /^(?!#).*\p{L}/u.test(line.trim()))
     ) {
       errors.push(`kit/cards/${file} missing actionable body`);
-    }
-    if (tokens > MAX_CARD_TOKENS) {
-      errors.push(
-        `kit/cards/${file} exceeds token cap: ${tokens} > ${MAX_CARD_TOKENS}`,
-      );
     }
     if (rules.length === 0) {
       errors.push(
@@ -197,6 +215,19 @@ export function loadAndValidateKitCards(
     }
   }
 
+  // Historical archives use the instructions of their own rule revision.
+  if (ir.rules.some((r) => r.id === "prior-design-review" && r.version >= 6)) {
+    for (const [id, markers] of Object.entries(requiredGuidance)) {
+      const text = (
+        id === "router"
+          ? parseFrontmatter(routerRaw).body
+          : (cards.find((c) => c.id === id)?.body ?? "")
+      ).replace(/<!--[^]*?-->/g, "");
+      for (const marker of markers)
+        if (!text.includes(marker))
+          errors.push(`Missing guidance in ${id}: ${marker}`);
+    }
+  }
   return { routerRaw, routerTokens, cards, errors };
 }
 
@@ -204,7 +235,7 @@ const EXPLICIT_SKILL_NAME_RE = /^[a-z0-9-]+$/;
 
 /**
  * Discover and validate all explicit-only auxiliary skills under `kit/explicit/<name>/SKILL.md`.
- * Enforces `disable-model-invocation: true`, raw token cap (<= 250), LF-only hygiene, and zero forbidden links.
+ * Enforces `disable-model-invocation: true`, LF-only hygiene, and zero forbidden links.
  */
 export function loadAndValidateExplicitSkills(rootDir: string): {
   skills: ExplicitSkillMeta[];
@@ -245,7 +276,9 @@ export function loadAndValidateExplicitSkills(rootDir: string): {
     if (raw.includes("\r\n")) {
       errors.push(`CRLF line ending found in ${relFile}`);
     }
-    const { meta } = parseFrontmatter(raw);
+    const { meta, body } = parseFrontmatter(raw);
+    if (!body.replace(/<!--[^]*?-->/g, "").trim())
+      errors.push(`${relFile} missing body`);
     if (meta.name !== dirName) {
       errors.push(
         `${relFile} frontmatter \`name\` (${meta.name ?? "missing"}) must match directory \`${dirName}\``,
@@ -259,11 +292,6 @@ export function loadAndValidateExplicitSkills(rootDir: string): {
       errors.push(`${relFile} must declare \`disable-model-invocation: true\``);
     }
     const tokens = estimateTokens(raw);
-    if (tokens > MAX_EXPLICIT_SKILL_TOKENS) {
-      errors.push(
-        `${relFile} exceeds raw token cap: ${tokens} > ${MAX_EXPLICIT_SKILL_TOKENS}`,
-      );
-    }
     for (const re of FORBIDDEN_SKILL_LINK_PATTERNS) {
       if (re.test(raw)) {
         errors.push(

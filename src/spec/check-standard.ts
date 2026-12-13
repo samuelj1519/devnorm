@@ -70,7 +70,7 @@ function extractAnchors(markdown: string): Set<string> {
  * Bun-only, sub-300ms standard integrity checker (satisfies C-SSOT, C-Rule-Sync, C-Safe-Transition):
  * 1. Verifies `spec.lock.json` against `spec/DevNormSpec/*.lean`, `spec/protocols/*`, and all generated outputs.
  * 2. Verifies all 8 Lean-derived `<!-- devnorm:rule:<id> -->` blocks in `standard/*.md` match `spec.json` verbatim.
- * 3. Validates all 12 Agent micro-cards + router token budgets, rule bindings, and zero forbidden links.
+ * 3. Validates Agent micro-cards and required router guidance, rule bindings, and zero forbidden links.
  * 4. Preserves all structural invariants of `standard/` (README + 5 chapters, 12 principles, 11 UI checks w/ WCAG literals,
  *    `verification/参考来源.json`, markdown links/anchors/fences/LF hygiene).
  */

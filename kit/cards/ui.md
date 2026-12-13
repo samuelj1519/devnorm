@@ -2,6 +2,7 @@
 id: ui
 rules: [production-recovery]
 sources: [standard/4-交互与界面.md]
+synced: 2.1.0
 ---
 # UI acceptance
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Independent high-risk benchmark scenarios for DevNorm micro-card routing, rule reachability, token budget, and optional live model A/B evaluation.",
+  "description": "Independent high-risk benchmark scenarios for DevNorm micro-card routing, rule reachability, text growth from historical maxTaskTokens references, and optional live model A/B evaluation.",
   "scenarios": [
     {
       "id": "core-auth-prior-review",

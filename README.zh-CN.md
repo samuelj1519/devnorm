@@ -57,6 +57,8 @@ dn audit --probe
 
 完整命令见[项目接入模板](templates/项目接入.md)和 [Kit 操作示例](kit/templates/README.md.tmpl)。已安装的 Kit 以所选标签对应的版本为准。
 
+[设计与验证方案](docs/architecture/design-and-verification.md)说明架构取舍和测试价值。方案清单可用 `behaviors` 关联同阶段、同目标的必验项。先读 `currentCards`，保留专项卡和后续义务。`route --brief` 省略模型建议，`handoff --task T1 --brief` 精简历史，省略该选项可查完整回执。用 `bun scripts/eval/cost.ts runs.jsonl baseline` 离线比较每次严格成功的成本，失败尝试也计入。
+
 ## 模型与实现
 
 | 位置 | 职责 |
@@ -65,7 +67,7 @@ dn audit --probe
 | [Lean 4](spec/DevNormSpec/Task.lean) | 证明[路由决策](spec/generated/decision.md)与任务不变量，导出规则块和[门禁表](spec/generated/gates.json) |
 | [TLA+](spec/protocols/ReleaseRefs.tla) | 在有限模型内检验并发和丢回执协议，移除指定守卫后核查反例 |
 | `src/dn/`、`src/guard/` | 单文件 CLI、Git 钩子、隔离检查和本地 SQLite 证据。用实际 CLI 和测试运行器核对模型与实现 |
-| `kit/`、`evals/` | 主路由、12 张阶段卡片及显式技能 `devnorm-adopt`、`devnorm-recall` 和 `devnorm-health`。离线估算只反映文本预算 |
+| `kit/`、`evals/` | 主路由、阶段卡片及显式技能 `devnorm-adopt`、`devnorm-recall` 和 `devnorm-health`。离线估算只反映文本规模 |
 | `src/kit/` | 确定性编译、按准确输入验证、仓内原子更新与两端分别回读 |
 
 ## 维护本仓库
@@ -74,10 +76,10 @@ dn audit --probe
 
 | 目标 | 命令 |
 | --- | --- |
-| 校验锁定产物、规则块、链接与卡片预算 | `bun run check:standard` |
+| 校验锁定产物、规则块、链接与关键指引 | `bun run check:standard` |
 | 使用固定工具链重新证明并审计 Lean 规格 | `bun run spec:build` |
 | 使用 Java 与固定摘要的 jar 检查 TLA+ 协议和变异 | `bun run spec:protocols` |
-| 检查场景路由、卡片和规则覆盖、文本预算 | `bun run eval:kit` |
+| 检查场景路由、卡片和规则覆盖、文本估算变化 | `bun run eval:kit` |
 | 查看当前构建大小、摘要与预算估算 | `bun run build --dirty` |
 | 按改动范围快检 | `bun run verify:quick` |
 | 合入或发布前验证准确组合 | `bun run verify --guard-base "$BASE_SHA" --version "$VERSION"` |

@@ -1,3 +1,4 @@
+import { approvedCards } from "./kit-contract.ts";
 import { describe, expect, test } from "bun:test";
 import {
   cpSync,
@@ -68,11 +69,11 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
     expect(res.errors).toEqual([]);
     expect(res.ok).toBe(true);
     expect(res.checkedRules).toBe(8);
-    expect(res.checkedCards).toBe(12);
+    expect(res.checkedCards).toBe(approvedCards.length);
     expect(res.elapsedMs).toBeLessThan(500);
   });
 
-  test("checkStandard fails closed on rule block drift, lean kernel drift, and card bloat", () => {
+  test("checkStandard fails closed on rule block drift, lean kernel drift, and forbidden references", () => {
     const tmp = mkdtempSync(path.join(tmpdir(), "devnorm-std-"));
     try {
       for (const dir of [
@@ -250,7 +251,7 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
     }
   });
 
-  test("loadAndValidateExplicitSkills enforces disable-model-invocation, token cap, LF hygiene, and clean layout", () => {
+  test("loadAndValidateExplicitSkills enforces disable-model-invocation, token diagnostics, LF hygiene, and clean layout", () => {
     const live = loadAndValidateExplicitSkills(rootDir);
     expect(live.errors).toEqual([]);
     expect(live.skills.map((s) => s.name)).toEqual([
@@ -266,7 +267,7 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
         0,
       );
 
-      // Stray file + missing disable-model-invocation + mismatched name + forbidden link + over-cap tokens
+      // Stray file + missing disable-model-invocation + mismatched name + forbidden link + long text
       mkdirSync(path.join(tmp, "kit/explicit/bad-skill"), { recursive: true });
       writeFileSync(path.join(tmp, "kit/explicit/stray.txt"), "nope");
       writeFileSync(
@@ -289,9 +290,8 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
       expect(
         bad.errors.some((e) => e.includes("disable-model-invocation: true")),
       ).toBe(true);
-      expect(bad.errors.some((e) => e.includes("exceeds raw token cap"))).toBe(
-        true,
-      );
+      expect(bad.skills[0]!.estimatedTokens).toBeGreaterThan(250);
+      expect(bad.errors.join(" ")).not.toContain("token cap");
       expect(bad.errors.some((e) => e.includes("CRLF line ending"))).toBe(true);
       expect(
         bad.errors.some((e) => e.includes("forbidden reachable reference")),
