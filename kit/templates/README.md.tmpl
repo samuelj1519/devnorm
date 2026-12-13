@@ -26,6 +26,8 @@ Use that exact executable for every `dn` command below. If using PATH, prepend i
 
 Configuration files describe intended behavior. Run discovery, invocation, command execution and real tasks separately for each host version and mode. Mark unobservable outcomes `unknown`.
 
+Include recovery in project instructions even for read-only requests. For an unknown write, read the trusted skill's `cards/incident.md` and query only the original operation ID. Never resend while the result is unknown. For a rejected push, check the receipt and both live refs.
+
 | Host | Configuration or check | Runtime |
 | --- | --- | --- |
 | Codex | Check automatic discovery of `devnorm`. The three [explicit skills](https://developers.openai.com/codex/skills/) set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`. Test both silence and named calls. | `not_run` |
