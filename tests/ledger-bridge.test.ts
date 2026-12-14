@@ -86,3 +86,80 @@ test("failed copy preserves legacy balances, version and reservations", () => {
     rmSync(state, { recursive: true, force: true });
   }
 });
+
+test("an unscoped v7 ticket can be retired once with evidence, never promoted by inference", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dn-exit-"));
+  try {
+    const run = (...args: string[]) => {
+      const p = Bun.spawnSync(
+        [
+          process.execPath,
+          "--no-install",
+          join(import.meta.dir, "../src/dn/cli.ts"),
+          "health",
+          ...args,
+        ],
+        { cwd, env: { ...process.env, DEVNORM_STATE_DIR: cwd } },
+      );
+      return JSON.parse(p.stdout.toString());
+    };
+    const db = new Database(join(cwd, "state.sqlite"));
+    db.exec(`
+   PRAGMA user_version=7;
+   CREATE TABLE health_preventions(issue_class TEXT PRIMARY KEY,kind,ref,manual_step,cycle_id,updated_at);
+   INSERT INTO health_preventions VALUES ('once','auto-ticket','T',NULL,NULL,'old');
+  `);
+    db.close();
+    expect(run("open", "--cycle", "B").ok).toBe(true);
+    const update = [
+      "prevent",
+      "--cycle",
+      "B",
+      "--class",
+      "once",
+      "--kind",
+      "auto-ticket",
+      "--ref",
+      "T",
+      "--owner",
+      "team",
+      "--review-at",
+      "2027-01-01",
+      "--expect-revision",
+      "1",
+    ];
+    const proof = {
+      class: "once",
+      target: "",
+      measure: "",
+      revision: 2,
+      approval: "ADR2",
+      replacement: "api/constraint",
+      recovery: "ADR1",
+    };
+    expect(
+      run(...update, "--state", "active", "--proof", JSON.stringify(proof)).ok,
+    ).toBe(false);
+    expect(run(...update, "--state", "retired").ok).toBe(false);
+    const retire = [
+      ...update,
+      "--state",
+      "retired",
+      "--proof",
+      JSON.stringify(proof),
+    ];
+    expect(run(...retire)).toMatchObject({
+      ok: true,
+      state: "retired",
+      revision: 2,
+    });
+    expect(run(...retire)).toMatchObject({
+      ok: true,
+      reused: true,
+      revision: 2,
+    });
+    expect(run("status").pending).toEqual([]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

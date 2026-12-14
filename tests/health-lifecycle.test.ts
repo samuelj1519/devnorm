@@ -501,3 +501,150 @@ test("abrupt process exit during migration leaves only the original health table
     db.close();
   }
 });
+
+test("clarifying an unknown event checks fixed facts and invalidates the applicable measure exactly once", () => {
+  using f = fixture();
+  const run = (...args: string[]) => cli(f.cwd, ...args);
+  expect(run("open", "--cycle", "A").ok).toBe(true);
+  expect(run(...prevent("A", 0, "active", proof(1))).ok).toBe(true);
+  const report = run(...finding("A", "one", "unknown"));
+  expect(report).toMatchObject({ ok: true, missingFacts: ["coverage"] });
+  const confirmed = finding("A", "one");
+  for (const changed of ["api", "1.0", "cases/one", "entry one", "unique"]) {
+    expect(
+      run(...confirmed.map((v) => (v === changed ? "different" : v))),
+    ).toMatchObject({ error: "event-id-conflict" });
+  }
+  expect(run(...confirmed, "--blocker").error).toBe("event-id-conflict");
+  expect(run("status").preventions).toMatchObject([
+    { state: "active", revision: 1 },
+  ]);
+  expect(run(...confirmed)).toMatchObject({
+    ok: true,
+    reused: true,
+    clarified: true,
+    classOccurrences: 1,
+    findingId: report.findingId,
+  });
+  expect(run(...confirmed)).toMatchObject({
+    ok: true,
+    reused: true,
+    clarified: false,
+    classOccurrences: 1,
+  });
+  expect(run(...finding("A", "one", "before")).error).toBe("event-id-conflict");
+  expect(run("status").preventions).toMatchObject([
+    { state: "recheck", revision: 2, counterexamples: ["one"] },
+  ]);
+}, 15000);
+
+test("a later period accepts missing facts without changing a closed snapshot or losing a recheck", () => {
+  using f = fixture();
+  const run = (...args: string[]) => cli(f.cwd, ...args);
+  const sparse = (cycle: string) => [
+    "finding",
+    "--cycle",
+    cycle,
+    "--class",
+    "unique",
+    "--event",
+    "late",
+    "--summary",
+    "entry late",
+  ];
+  expect(run("open", "--cycle", "A").ok).toBe(true);
+  expect(run(...prevent("A", 0, "active", proof(1))).ok).toBe(true);
+  const original = run(...sparse("A"));
+  expect(run("close", "--cycle", "A").ok).toBe(true);
+  const frozen = run("status", "--cycle", "A").cycles[0];
+  expect(run(...finding("A", "late")).error).toBe("cycle-already-closed");
+  expect(run("open", "--cycle", "B").ok).toBe(true);
+  expect(run(...sparse("B"), "--target", "api")).toMatchObject({
+    clarified: true,
+    missingFacts: ["affected-version", "sample", "coverage"],
+  });
+  expect(run(...finding("B", "late", "applicable", "web")).error).toBe(
+    "event-id-conflict",
+  );
+  expect(
+    run(
+      ...sparse("B"),
+      "--affected-version",
+      "1.0",
+      "--sample",
+      "cases/late",
+      "--coverage",
+      "applicable",
+    ),
+  ).toMatchObject({
+    ok: true,
+    cycleId: "A",
+    findingId: original.findingId,
+    classOccurrences: 1,
+    coverage: "applicable",
+  });
+  expect(run(...finding("B", "late"))).toMatchObject({
+    reused: true,
+    clarified: false,
+  });
+  expect(run("status", "--cycle", "A").cycles[0]).toEqual(frozen);
+  const b = run("close", "--cycle", "B");
+  expect(b).toMatchObject({
+    ok: true,
+    clarifications: ["late"],
+    pending: [
+      {
+        state: "recheck",
+        revision: 2,
+        owner: "owner",
+        counterexamples: ["late"],
+      },
+    ],
+  });
+  expect(run("status", "--cycle", "B").cycles[0]).toMatchObject({
+    findingsCount: 0,
+    pending: b.pending,
+    clarifications: ["late"],
+  });
+}, 15000);
+
+test("newly confirmed scope participates in recurrence checks even without a matching measure", () => {
+  using f = fixture();
+  const run = (...args: string[]) => cli(f.cwd, ...args);
+  expect(run("open", "--cycle", "A").ok).toBe(true);
+  expect(
+    run(
+      "finding",
+      "--cycle",
+      "A",
+      "--class",
+      "unique",
+      "--event",
+      "one",
+      "--summary",
+      "entry one",
+    ).ok,
+  ).toBe(true);
+  expect(run("close", "--cycle", "A").ok).toBe(true);
+  expect(run("open", "--cycle", "B").ok).toBe(true);
+  expect(run(...finding("B", "two", "outside", "web")).ok).toBe(true);
+  expect(run(...prevent("B", 0).map((v) => (v === "api" ? "web" : v))).ok).toBe(
+    true,
+  );
+  expect(run("close", "--cycle", "B").ok).toBe(true);
+  expect(run("open", "--cycle", "C").ok).toBe(true);
+  expect(run(...finding("C", "one", "before"))).toMatchObject({
+    ok: true,
+    classOccurrences: 2,
+    requiresPrevention: true,
+  });
+  expect(run("close", "--cycle", "C").error).toBe(
+    "second-occurrence-requires-prevention",
+  );
+  expect(run(...prevent("C", 0)).ok).toBe(true);
+  expect(run("close", "--cycle", "C")).toMatchObject({
+    ok: true,
+    clarifications: ["one"],
+    pending: [{ target: "api" }],
+  });
+}, 15000);

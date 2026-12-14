@@ -168,6 +168,8 @@ const proofSchema = z.discriminatedUnion("state", [
     "retired",
     z.strictObject({
       ...identity,
+      target: z.string(),
+      measure: z.string(),
       approval: text,
       replacement: text,
       recovery: text,
@@ -290,10 +292,10 @@ export function writeMeasure(db: Database, opts: PreventionInput) {
     expectRevision !== undefined ||
     opts.proof !== undefined,
   );
+  const retireLegacy = state === "retired" && !measureId && !target;
   if (
     scoped &&
-    (!target ||
-      !measureId ||
+    ((!retireLegacy && (!target || !measureId)) ||
       !cycleId ||
       !owner ||
       !reviewAt ||
@@ -368,6 +370,8 @@ export function writeMeasure(db: Database, opts: PreventionInput) {
   }
   const error = checkContext(db, cycleId ?? undefined, taskId);
   if (error) return error;
+  if (state === "retired" && current && current.ref !== ref)
+    return { ok: false, error: "measure-ref-mismatch" };
   if (state === "retired" && !current)
     return { ok: false, error: "measure-not-found" };
   if (current?.state === "retired")

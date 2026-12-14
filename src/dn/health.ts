@@ -93,6 +93,7 @@ export interface HealthCycleStatus {
   canClose: boolean;
   findings: HealthFindingRecord[];
   snapshot: "live" | "frozen" | "unknown";
+  clarifications: string[];
   registrations: Pick<
     HealthPreventionRecord,
     "issueClass" | "target" | "measureId" | "revision" | "state"
@@ -448,61 +449,107 @@ export function recordHealthFinding(opts: {
   if (!summary) return { ok: false, error: "summary-required" };
   const isBlocker = opts.isBlocker === true,
     owner = opts.owner?.trim() || null;
-  const target = opts.target?.trim() || "",
-    taskId = opts.taskId?.trim() || null;
-  const sample = opts.sample?.trim() || null,
-    affectedVersion = opts.affectedVersion?.trim() || null;
-  const coverage = opts.coverage ?? "unknown";
-  if (!["applicable", "outside", "before", "unknown"].includes(coverage))
-    return { ok: false, error: "invalid-coverage" };
-  if (coverage !== "unknown" && (!target || !affectedVersion || !sample))
-    return { ok: false, error: "coverage-requires-target-version-and-sample" };
+  const taskId = opts.taskId?.trim() || null;
   const proposedId = `hf-${randomUUID().slice(0, 12)}`;
   const eventId = opts.eventId?.trim() || proposedId;
   const db = openStateDb(opts.cwd, opts.stateDir);
   try {
     return withImmediateTx(db, () => {
-      const facts = [
-        issueClass,
-        summary,
-        Number(isBlocker),
-        owner,
-        target,
-        affectedVersion,
-        taskId,
-        sample,
-        coverage,
-      ];
       const existing = db
         .query<
-          { id: string; cycle_id: string; matches: number },
+          {
+            id: string;
+            cycle_id: string;
+            matches: number;
+            target: string;
+            affectedVersion: string | null;
+            sample: string | null;
+            coverage: string;
+          },
           Array<string | number | null>
         >(
-          `
-        SELECT id,cycle_id,(issue_class,summary,is_blocker,owner,target,affected_version,task_id,sample,coverage)
-        IS (?,?,?,?,?,?,?,?,?) AS matches FROM health_events WHERE event_id=?
-      `,
+          `SELECT id,cycle_id,target,affected_version affectedVersion,sample,coverage,
+          (issue_class,summary,is_blocker,owner,task_id) IS (?,?,?,?,?) AS matches
+          FROM health_events WHERE event_id=?`,
         )
-        .get(...facts, eventId);
-      if (existing && !existing.matches)
+        .get(issueClass, summary, Number(isBlocker), owner, taskId, eventId);
+      const target = opts.target?.trim() || existing?.target || "";
+      const affectedVersion =
+        opts.affectedVersion?.trim() || existing?.affectedVersion || null;
+      const sample = opts.sample?.trim() || existing?.sample || null;
+      const coverage = opts.coverage ?? existing?.coverage ?? "unknown";
+      if (!["applicable", "outside", "before", "unknown"].includes(coverage))
+        return { ok: false, error: "invalid-coverage" };
+      if (
+        existing &&
+        (!existing.matches ||
+          (existing.target && target !== existing.target) ||
+          (existing.affectedVersion &&
+            affectedVersion !== existing.affectedVersion) ||
+          (existing.sample && sample !== existing.sample) ||
+          (existing.coverage !== "unknown" && coverage !== existing.coverage))
+      )
         return { ok: false, error: "event-id-conflict", eventId };
+      if (coverage !== "unknown" && (!target || !affectedVersion || !sample))
+        return {
+          ok: false,
+          error: "coverage-requires-target-version-and-sample",
+        };
+      const clarified =
+        !!existing &&
+        existing.coverage === "unknown" &&
+        (existing.target !== target ||
+          existing.affectedVersion !== affectedVersion ||
+          existing.sample !== sample ||
+          existing.coverage !== coverage);
+      if (existing?.cycle_id !== cycleId || clarified) {
+        const error = checkContext(db, cycleId, taskId);
+        if (error) return error;
+      }
       const measures = currentMeasures(
         db,
         "issue_class=? AND target=?",
         issueClass,
         target,
       );
-      if (existing?.cycle_id !== cycleId) {
-        const error = checkContext(db, cycleId, taskId);
-        if (error) return error;
-      }
-      if (!existing) {
+      if (!existing || clarified) {
         const now = new Date().toISOString();
-        db.query(
-          `INSERT INTO health_events
-          (id,cycle_id,created_at,event_id,issue_class,summary,is_blocker,owner,target,affected_version,task_id,sample,coverage)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        ).run(proposedId, cycleId, now, eventId, ...facts);
+        if (!existing) {
+          db.query(
+            `INSERT INTO health_events
+            (id,cycle_id,created_at,event_id,issue_class,summary,is_blocker,owner,target,affected_version,task_id,sample,coverage)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          ).run(
+            proposedId,
+            cycleId,
+            now,
+            eventId,
+            issueClass,
+            summary,
+            Number(isBlocker),
+            owner,
+            target,
+            affectedVersion,
+            taskId,
+            sample,
+            coverage,
+          );
+        } else {
+          db.query(
+            `UPDATE health_events SET target=?,affected_version=?,sample=?,coverage=?
+                    WHERE id=? AND coverage='unknown'`,
+          ).run(target, affectedVersion, sample, coverage, existing.id);
+          if (existing.cycle_id !== cycleId) {
+            // The receiving period assumes the obligation, never the occurrence.
+            db.query(
+              `UPDATE health_periods SET close_snapshot=json_insert(
+              coalesce(close_snapshot,'{"clarifications":[]}'),'$.clarifications[#]',?1)
+              WHERE id=?2 AND NOT EXISTS(
+                SELECT 1 FROM json_each(close_snapshot,'$.clarifications') WHERE value=?1
+              )`,
+            ).run(eventId, cycleId);
+          }
+        }
         if (coverage === "applicable")
           invalidateMeasures(db, measures, eventId, cycleId, now);
       }
@@ -515,6 +562,7 @@ export function recordHealthFinding(opts: {
       return {
         ok: true,
         reused: !!existing,
+        clarified,
         findingId: existing?.id ?? proposedId,
         cycleId: existing?.cycle_id ?? cycleId,
         eventId,
@@ -665,6 +713,7 @@ function evaluateCycleClosure(
   cycleId: string,
   measures: HealthPreventionRecord[],
   legacy = false,
+  clarifications: string[] = [],
 ) {
   const table = legacy ? "health_findings" : "health_events";
   const openBlockers = db
@@ -673,14 +722,19 @@ function evaluateCycleClosure(
     )
     .get(cycleId)!.n;
   const groups = db
-    .query<{ issueClass: string; target: string; total: number }, [string]>(
+    .query<{ issueClass: string; target: string; total: number }, string[]>(
       `
     SELECT DISTINCT issue_class AS issueClass,${legacy ? "''" : "target"} AS target,
     (SELECT COUNT(*) FROM ${table} all_events WHERE all_events.issue_class=f.issue_class) AS total
-    FROM ${table} f WHERE cycle_id=? ORDER BY issue_class,target
+    FROM ${table} f WHERE cycle_id=?
+    ${clarifications.length ? "OR event_id IN (SELECT value FROM json_each(?))" : ""}
+    ORDER BY issue_class,target
   `,
     )
-    .all(cycleId);
+    .all(
+      cycleId,
+      ...(clarifications.length ? [JSON.stringify(clarifications)] : []),
+    );
   const relevant = measures.filter(
     (m) =>
       m.state !== "retired" &&
@@ -711,6 +765,7 @@ function evaluateCycleClosure(
     .map((c) => c.issueClass);
   return {
     openBlockers,
+    clarifications,
     recurringClasses,
     missingPreventionClasses,
     registrations: relevant.map(
@@ -746,12 +801,17 @@ export function closeHealthCycle(opts: {
   try {
     return withImmediateTx(db, () => {
       const cycle = db
-        .query(`SELECT id, status, closed_at FROM health_periods WHERE id = ?1`)
-        .get(cycleId) as {
-        id: string;
-        status: string;
-        closed_at: string | null;
-      } | null;
+        .query<
+          {
+            status: string;
+            closed_at: string | null;
+            close_snapshot: string | null;
+          },
+          [string]
+        >(
+          "SELECT status,closed_at,close_snapshot FROM health_periods WHERE id=?",
+        )
+        .get(cycleId);
       if (!cycle) return { ok: false, error: "cycle-not-found", cycleId };
       if (cycle.status === "closed") {
         return {
@@ -762,7 +822,15 @@ export function closeHealthCycle(opts: {
         };
       }
 
-      const check = evaluateCycleClosure(db, cycleId, currentMeasures(db));
+      const check = evaluateCycleClosure(
+        db,
+        cycleId,
+        currentMeasures(db),
+        false,
+        cycle.close_snapshot
+          ? JSON.parse(cycle.close_snapshot).clarifications
+          : [],
+      );
       if (!check.canClose) {
         const reasons: string[] = [];
         if (check.openBlockers > 0) {
@@ -787,14 +855,21 @@ export function closeHealthCycle(opts: {
       }
 
       const closedAt = new Date().toISOString();
+      const unknownFacts = db
+        .query(
+          `SELECT id,target,affected_version affectedVersion,sample,coverage
+        FROM health_events WHERE cycle_id=? AND coverage='unknown'`,
+        )
+        .all(cycleId);
       db.query(
         `UPDATE health_periods SET status = 'closed', closed_at = ?2, close_snapshot=?3 WHERE id = ?1`,
-      ).run(cycleId, closedAt, JSON.stringify(check));
+      ).run(cycleId, closedAt, JSON.stringify({ ...check, unknownFacts }));
 
       return {
         ok: true,
         cycleId,
         closed: true,
+        clarifications: check.clarifications,
         registrations: check.registrations,
         pending: check.pending,
         closedAt,
@@ -986,20 +1061,37 @@ export function getHealthStatus(opts: {
       }
       FROM ${names[1]} WHERE cycle_id=? ORDER BY created_at,rowid`);
     const cycles = periods.map((c): HealthCycleStatus => {
+      const { unknownFacts = [], ...snapshot } = JSON.parse(
+        c.close_snapshot ?? "{}",
+      ) as ReturnType<typeof evaluateCycleClosure> & {
+        unknownFacts?: Pick<
+          HealthFindingRecord,
+          "id" | "target" | "affectedVersion" | "sample" | "coverage"
+        >[];
+      };
+      const frozen = new Map(unknownFacts.map((f) => [f.id, f]));
       const findings = findingsFor.all(c.id).map((f) => ({
         ...f,
+        ...frozen.get(f.id),
         isBlocker: !!f.isBlocker,
         resolved: !!f.resolved,
       }));
       const open = c.status === "open";
       const closure: ReturnType<typeof evaluateCycleClosure> = open
-        ? evaluateCycleClosure(db!, c.id, measures, legacy)
+        ? evaluateCycleClosure(
+            db!,
+            c.id,
+            measures,
+            legacy,
+            snapshot.clarifications,
+          )
         : c.close_snapshot
-          ? JSON.parse(c.close_snapshot)
+          ? { ...snapshot, clarifications: snapshot.clarifications ?? [] }
           : {
               openBlockers: findings.filter((f) => f.isBlocker && !f.resolved)
                 .length,
               recurringClasses: [],
+              clarifications: [],
               missingPreventionClasses: [],
               registrations: [],
               pending: [],
