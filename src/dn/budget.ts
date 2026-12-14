@@ -1,6 +1,13 @@
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import { openStateDb, withImmediateTx } from "./state.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import {
+  openStateDb,
+  withImmediateTx,
+  readableTaskSchema,
+  resolveStateDir,
+} from "./state.ts";
 
 /**
  * Atomic SQLite task budget & dispatch deduplication controller.
@@ -576,8 +583,16 @@ export function checkBudget(opts: {
   if (!validTarget(opts.target))
     return { ok: false, error: "invalid-budget-target" };
   const target = opts.target ?? "";
-  const db = openStateDb(opts.cwd, opts.stateDir);
+  const path = join(resolveStateDir(opts.cwd, opts.stateDir), "state.sqlite");
+  if (!existsSync(path)) return { ok: false, error: "unknown-budget-balance" };
+  const db = new Database(path, { readonly: true });
   try {
+    db.exec("PRAGMA busy_timeout=5000; BEGIN");
+    const version = db
+      .query<{ user_version: number }, []>("PRAGMA user_version")
+      .get()?.user_version;
+    if (!readableTaskSchema(version))
+      return { ok: false, error: "unsupported-ledger: use the matching Kit" };
     const row = db
       .query(
         `SELECT cap, spent, authorized FROM budget_balances WHERE task_id = ?1`,

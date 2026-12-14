@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { checkBudget, initBudget, reserveBudget } from "../src/dn/budget.ts";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluateDelivery } from "../src/dn/delivery.ts";
@@ -159,6 +160,41 @@ test("an unscoped v7 ticket can be retired once with evidence, never promoted by
       revision: 2,
     });
     expect(run("status").pending).toEqual([]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("budget inspection never creates a ledger or upgrades a reader to a writer", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dn-balance-"));
+  const task = { cwd, taskId: "B", stateDir: join(cwd, "state") };
+  try {
+    expect(checkBudget(task)).toMatchObject({
+      error: "unknown-budget-balance",
+    });
+    expect(existsSync(task.stateDir)).toBe(false);
+    initBudget({ ...task, cap: 8, authorized: true });
+    reserveBudget({ ...task, cause: "batch", opId: "op-1" });
+    const path = join(task.stateDir, "state.sqlite");
+    const db = new Database(path);
+    try {
+      for (const version of [8, 7, 9]) {
+        db.exec("PRAGMA user_version=" + version);
+        const before = db.query("PRAGMA data_version").get();
+        expect(checkBudget(task)).toMatchObject(
+          version === 9
+            ? { ok: false }
+            : { ok: true, cap: 8, spent: 1, left: 7, authorized: true },
+        );
+        expect(db.query("PRAGMA user_version").get()).toEqual({
+          user_version: version,
+        });
+        expect(db.query("PRAGMA data_version").get()).toEqual(before);
+      }
+      expect(existsSync(path + ".v7.bak")).toBe(false);
+    } finally {
+      db.close();
+    }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

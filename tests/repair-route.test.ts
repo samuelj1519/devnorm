@@ -407,3 +407,26 @@ test("standalone read-only clauses survive reordering without matching a read-on
     cli("route --core-product --task-id T1 --task", "修复订单只读字段").cards,
   ).toContain("implement");
 });
+
+test("read-only instructions apply to every clause position, while property names are data", () => {
+  const { cli, resume } = project();
+  const check = (summary: string, readOnly: boolean) => {
+    const route = cli(
+      "route --direct --regression --area debug --task-id T1 --task",
+      summary,
+    );
+    expect(route.cards.includes("implement"), summary).toBe(!readOnly);
+    expect(resume().action, summary).toBe(readOnly ? "read_only" : "implement");
+  };
+  for (const [intent, detail] of [
+    ["只读调查", "核对订单金额"],
+    ["Read-only investigation", "Order totals"],
+    ["只解释", "订单金额"],
+  ] as const) {
+    check(intent + "，" + detail, true);
+    check(detail + "，" + intent + "。", true);
+  }
+  check("调查范围：只读模式", true);
+  check("只读字段在管理员页面需要改成可编辑", false);
+  check("Read-only fields should be editable", false);
+}, 15000);

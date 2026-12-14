@@ -126,16 +126,15 @@ const TDD_KEYWORDS =
 const ZH_DOC_KEYWORDS = /\b(chinese|zh)\b|中文|汉语|简体|繁体/i;
 const EXPLICIT_ENGLISH = /\b(english|en)\b|英文|英语/i;
 const READ_ONLY =
-  /^(?:只(?:读|解释|查看|阅读)|(?:only )?(?:explain|read|inspect)\b)/i;
+  /^(?:请\s*)?只(?:读|解释|查看|阅读)|^(?:please\s+)?(?:only\s+)?(?:explain|read|inspect)\b/i;
+const READ_ONLY_PROPERTY =
+  /^(?:只读\s*(?:字段|属性|列|副本)|read[- ]only\s+(?:fields?|properties|property|columns?|replicas?)\b)/i;
 
 export function isReadOnlyTask(summary: string | null) {
-  const text = summary?.trim() ?? "";
-  return (
-    READ_ONLY.test(text) ||
-    /(?:^|[。！？；，,.!?;]|\n)\s*(?:只读|read[- ]only)\s*(?=[。！？；，,.!?;]|$)/i.test(
-      text,
-    )
-  );
+  return (summary ?? "").split(/[。！？；，：:,.!?;\n]/).some((part) => {
+    const clause = part.trim();
+    return READ_ONLY.test(clause) && !READ_ONLY_PROPERTY.test(clause);
+  });
 }
 
 function buildVerdict(opts: {
