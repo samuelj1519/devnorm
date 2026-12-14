@@ -44,6 +44,11 @@
   {"name": "DevNorm.outcome_completion_requires_confirmation", "axioms": ["propext"]},
   {"name": "DevNorm.health_inv_step", "axioms": ["propext", "Quot.sound"]},
   {"name": "DevNorm.health_prevention_guard_necessary", "axioms": []},
+  {"name": "DevNorm.event_replay", "axioms": ["propext", "Quot.sound"]},
+  {"name": "DevNorm.applicable_event_reopens", "axioms": ["propext", "Quot.sound"]},
+  {"name": "DevNorm.old_proof_rejected", "axioms": ["propext", "Quot.sound", "Classical.choice"]},
+  {"name": "DevNorm.activation_covers_events", "axioms": ["propext", "Quot.sound"]},
+  {"name": "DevNorm.closure_preserves_debt", "axioms": ["propext"]},
   {"name": "DevNorm.method_step_decreases_measure", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
   {"name": "DevNorm.env_failure_blocks_apply_fix", "axioms": ["propext"]}
   ],
@@ -202,7 +207,7 @@
     "appliesSummary": "Multi-agent dispatch, metric-driven retries, and periodic prevention checks.",
     "requiredGuards": ["authorized"],
     "cards": ["metrics", "incident"],
-    "theorems": ["DevNorm.health_inv_step", "DevNorm.health_prevention_guard_necessary"]
+    "theorems": ["DevNorm.health_inv_step", "DevNorm.health_prevention_guard_necessary", "DevNorm.event_replay", "DevNorm.applicable_event_reopens", "DevNorm.old_proof_rejected", "DevNorm.activation_covers_events", "DevNorm.closure_preserves_debt"]
   }
   ],
   "gates": [

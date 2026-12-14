@@ -132,7 +132,12 @@ def allRules : List Rule := [
     cards := ["metrics", "incident"]
     theorems := [
       "DevNorm.health_inv_step",
-      "DevNorm.health_prevention_guard_necessary"
+      "DevNorm.health_prevention_guard_necessary",
+      "DevNorm.event_replay",
+      "DevNorm.applicable_event_reopens",
+      "DevNorm.old_proof_rejected",
+      "DevNorm.activation_covers_events",
+      "DevNorm.closure_preserves_debt"
     ] }
 ]
 
@@ -287,6 +292,11 @@ def allVerifiedTheorems : List String := [
   "DevNorm.outcome_completion_requires_confirmation",
   "DevNorm.health_inv_step",
   "DevNorm.health_prevention_guard_necessary",
+  "DevNorm.event_replay",
+  "DevNorm.applicable_event_reopens",
+  "DevNorm.old_proof_rejected",
+  "DevNorm.activation_covers_events",
+  "DevNorm.closure_preserves_debt",
   "DevNorm.method_step_decreases_measure",
   "DevNorm.env_failure_blocks_apply_fix"
 ]

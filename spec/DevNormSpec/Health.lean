@@ -67,4 +67,55 @@ theorem health_prevention_guard_necessary :
   have h2 := (h rfl).2 (by decide)
   cases h2
 
+
+/-- Projection for one rule, target and measure. Inputs describe confirmed facts.
+    An event identity is immutable. Only a fresh applicable event invalidates proof. -/
+structure Safeguard where
+  seen : List Nat
+  revision : Nat
+  active : Bool
+  outstanding : List Nat
+deriving DecidableEq, Repr
+
+def observeEvent (s : Safeguard) (id : Nat) (applies : Bool) : Safeguard :=
+  if id ∈ s.seen then s else
+  if applies then
+    ⟨id :: s.seen, s.revision + 1, false, id :: s.outstanding⟩
+  else { s with seen := id :: s.seen }
+
+def activateMeasure (s : Safeguard) (base : Nat) (checked : List Nat)
+    (verified deployed : Bool) : Option Safeguard :=
+  if s.revision = base ∧ verified ∧ deployed ∧ s.outstanding.all (· ∈ checked) then
+    some { s with revision := base + 1, active := true, outstanding := [] }
+  else none
+
+def closeWithOwner (s : Safeguard) (owner : Bool) : Option (List Nat × Safeguard) :=
+  if s.outstanding.isEmpty || owner then some (s.outstanding, s) else none
+
+theorem event_replay (s : Safeguard) (id : Nat) (a : Bool) :
+    observeEvent (observeEvent s id a) id a = observeEvent s id a := by
+  by_cases h : id ∈ s.seen <;> cases a <;> simp [observeEvent, h]
+
+theorem applicable_event_reopens (s : Safeguard) (id : Nat) (h : id ∉ s.seen) :
+    (observeEvent s id true).active = false ∧
+    (observeEvent s id true).outstanding = id :: s.outstanding := by
+  simp [observeEvent, h]
+
+theorem old_proof_rejected (s : Safeguard) (id : Nat) (h : id ∉ s.seen) (checked : List Nat) :
+    activateMeasure (observeEvent s id true) s.revision checked true true = none := by
+  simp [activateMeasure, observeEvent, h]
+
+theorem activation_covers_events (s t : Safeguard) (base : Nat) (checked : List Nat)
+    (v d : Bool) (h : activateMeasure s base checked v d = some t) :
+    s.revision = base ∧ v = true ∧ d = true ∧ ∀ id ∈ s.outstanding, id ∈ checked := by
+  simp [activateMeasure] at h
+  exact h.1
+
+theorem closure_preserves_debt (s t : Safeguard) (snapshot : List Nat) (owner : Bool)
+    (h : closeWithOwner s owner = some (snapshot, t)) :
+    snapshot = s.outstanding ∧ t = s ∧ (s.outstanding ≠ [] → owner = true) := by
+  simp [closeWithOwner] at h
+  rcases h with ⟨ho, rfl, rfl⟩
+  exact ⟨rfl, rfl, ho.resolve_left⟩
+
 end DevNorm
