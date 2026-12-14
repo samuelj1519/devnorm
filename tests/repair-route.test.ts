@@ -430,3 +430,32 @@ test("read-only instructions apply to every clause position, while property name
   check("只读字段在管理员页面需要改成可编辑", false);
   check("Read-only fields should be editable", false);
 }, 15000);
+
+test("a secondary request to explain, read or inspect does not revoke an explicit edit", () => {
+  const { cli, resume } = project();
+  const edit = "Fix totals";
+  for (const request of [
+    "Explain what changed",
+    "Read the report",
+    "Inspect the result",
+  ]) {
+    for (const joiner of [" and ", ". ", ", "]) {
+      const summary = edit + joiner + request + ".";
+      expect(
+        cli(
+          "route --direct --regression --area debug --task-id T1 --task",
+          summary,
+        ).cards,
+        summary,
+      ).toContain("implement");
+      expect(resume().action, summary).toBe("implement");
+    }
+  }
+  expect(
+    cli(
+      "route --direct --regression --area debug --task-id T1 --task",
+      edit + ". Read-only.",
+    ).cards,
+  ).not.toContain("implement");
+  expect(resume().action).toBe("read_only");
+}, 15000);

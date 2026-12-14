@@ -125,16 +125,25 @@ const TDD_KEYWORDS =
   /\b(tdd|unit\s*tests?|parser|calculator|rule\s*engine|state\s*machine)\b|测试驱动|规则计算|解析|单元测试|状态机/i;
 const ZH_DOC_KEYWORDS = /\b(chinese|zh)\b|中文|汉语|简体|繁体/i;
 const EXPLICIT_ENGLISH = /\b(english|en)\b|英文|英语/i;
-const READ_ONLY =
-  /^(?:请\s*)?只(?:读|解释|查看|阅读)|^(?:please\s+)?(?:only\s+)?(?:explain|read|inspect)\b/i;
+const READ_ONLY_LIMIT =
+  /^(?:请\s*)?只(?:读|解释|查看|阅读)|^(?:please\s+)?(?:only\s+(?:explain|read|inspect)|read[- ]only)\b/i;
 const READ_ONLY_PROPERTY =
   /^(?:只读\s*(?:字段|属性|列|副本)|read[- ]only\s+(?:fields?|properties|property|columns?|replicas?)\b)/i;
 
 export function isReadOnlyTask(summary: string | null) {
-  return (summary ?? "").split(/[。！？；，：:,.!?;\n]/).some((part) => {
-    const clause = part.trim();
-    return READ_ONLY.test(clause) && !READ_ONLY_PROPERTY.test(clause);
-  });
+  // Only an explicit restriction can override the main request from another clause.
+  return (summary ?? "")
+    .trim()
+    .split(/[。！？；，：:,.!?;\n]/)
+    .some((part, index) => {
+      const clause = part.trim();
+      if (READ_ONLY_PROPERTY.test(clause)) return false;
+      return (
+        READ_ONLY_LIMIT.test(clause) ||
+        (index === 0 &&
+          /^(?:please\s+)?(?:explain|read|inspect)\b/i.test(clause))
+      );
+    });
 }
 
 function buildVerdict(opts: {
