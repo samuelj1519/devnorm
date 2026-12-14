@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0 (2026-12-14)
+
+- Choose a repair against real impact, support horizon and authority. Route confirmed regressions and repeated failed repairs to the debug card. Optionally record distinct attempts with `dn route --repair`.
+- Track recurring events and scoped safeguards separately. Preserve closure snapshots, owners and new counterexamples. A ticket alone does not establish effectiveness.
+- Use `dn health feedback` to prepare an offline draft. No automatic sharing, model calls, account or new dependency.
+- Before the first v8 write, stop older writers and close connections. Read-only v7 task and health queries leave the database unchanged. Migration saves a verified backup. Keep all writers on the same version. Stop writes and reconcile new records before rollback.
+
 ## 2.1.0 (2026-12-13)
 
 - Compare architecture alternatives against real constraints. Plan independent checks for critical outcomes, recovery and unaffected state.

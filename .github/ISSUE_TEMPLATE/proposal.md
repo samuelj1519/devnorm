@@ -1,23 +1,12 @@
 ---
-name: Standard / Harness Proposal
-about: Propose a change to DevNorm rules, micro-cards, or dn Harness
+name: Suggest an improvement
+about: Describe a useful practice, unnecessary constraint or missing safeguard
 labels: enhancement
 ---
 
-## Real User Task / Failure Mode
+Share only material approved for publication. Keep project evidence and raw traces private.
 
-What concrete failure or friction does this address?
-
-## Admission 4-Question Filter
-
-Before adding any new gate, card, or rule, please answer:
-1. **Real bug?** Does it catch a real defect / AI entropy, or performative compliance?
-2. **Native alternative?** Can the compiler, primary linter, or test framework handle this natively?
-3. **Offline & concurrency safe?** Is it deterministic offline, sandbox-safe, and worktree-safe?
-4. **Worth the cost?** Does its signal outweigh token cost, runtime latency, and maintenance overhead?
-
-## Proposed Approach & Alternatives Considered
-
-- Option A (proposed):
-- Option B (alternative & why rejected):
-- Can deleting/simplifying existing logic solve it first?
+- When did this help or get in the way? Include applicable versions, limits and unknowns.
+- What observable outcome changes? Can a native check or simpler guidance achieve it?
+- Which correct behavior must stay intact? Who bears the recurring cost or risk?
+- Include an optional synthetic comparison and the public feedback ID and revision if available.

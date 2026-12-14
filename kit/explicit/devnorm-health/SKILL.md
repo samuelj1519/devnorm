@@ -7,8 +7,9 @@ disable-model-invocation: true
 
 By request only. Keep noisy checks out of pre-commit.
 
-1. `dn health open --cycle C` then `dn health run` for `healthCmds`. Missing tools stay `not_run`/`uncovered`.
-2. `dn health finding --cycle C --class K --summary "..."`. Reuse K for the same violated rule. Add `--blocker` for blockers.
-3. On each recurrence retest prior safeguards. Find missed cases. Use `dn health prevent --class K --kind auto-ticket --ref T` after checking defect, native alternatives, offline concurrency and cost. If automation is infeasible use `--kind non-automatable`, justify in `--ref` and give steps and exit criteria in `--manual-step`.
-4. Route systemic fixes via `devnorm`. Check the rejection reason and a valid case. Run `dn health resolve --cycle C --finding F --evidence "..."` with results.
-5. `dn health close --cycle C` enforces `HealthInv`.
+1. `dn health open --cycle C`, then `dn health run` for `healthCmds`. Report missing checks as `not_run` or `uncovered`.
+2. `dn health finding --cycle C --class K --event E --summary "..."`. Reuse K per rule, E per incident. Flag blockers with `--blocker`. See `dn health --help` for scope and coverage.
+3. On recurrence retest prior safeguards. Check defect, native alternatives, offline concurrency and cost. Register `dn health prevent --class K --kind auto-ticket --ref T` or justify `--kind non-automatable` in `--ref` with steps and exit criteria in `--manual-step`.
+4. Route fixes via `devnorm`. Verify rejection reason and legal case. `dn health resolve --cycle C --finding F --evidence "..."` records disposition only.
+5. `dn health close --cycle C` enforces `HealthInv`. Check pending owners, dates and revisions in `dn health status`.
+6. Optional `dn health feedback` prints a local draft. Redact and obtain approval for exact text and destination before sharing.

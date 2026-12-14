@@ -10,7 +10,7 @@ Git 用于保留可比较、可复验的精确候选与清晰交付历史。提�
 ## 5.2 暂存与提交
 
 - 每次提交对应一个可复核的目标，包含该目标所需的实现、测试与文档；无关格式化或重构拆开提交。
-- 暂存前检查 `git diff --cached --stat` 与 `git diff --cached --check`，排除临时文件、系统文件与凭据。
+- 暂存前用 `git status --short` 和 `git diff` 核对工作区，排除临时文件、系统文件与凭据。选择性暂存后检查 `git diff --cached --stat` 与 `git diff --cached --check`。
 - 任务分支提交通过 `dn gate commit` 在隔离暂存树（`git write-tree`）上执行测试守卫与只读提交检查（优先 `commitCmd`，未配时退回 `quickCmd`），绝不在提交钩子内静默改写暂存区；因格式或可自动修复问题被拦截时，在工作区显式运行 `fixCmd` 后重新暂存。禁止使用 `--no-verify` 绕过检查，不伪造作者、签名或验证结论。
 - 推荐 Conventional Commits（`<type>(<scope>): <description>`），正文简述原因、限制与实际验证命令及结果（`not_run` 如实注明）。
 

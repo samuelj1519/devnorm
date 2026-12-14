@@ -2,7 +2,7 @@
 id: metrics
 rules: [bounded-dispatch]
 sources: [standard/2-任务与协作流程.md, standard/3-质量与标准演进.md]
-synced: 2.1.0
+synced: 2.2.0
 ---
 # Budget and cost
 
@@ -10,4 +10,4 @@ Check funds and authority with `dn budget check --task T1 --target linux`. Befor
 
 Check outcomes, authority, required actions, evidence and truthful reporting first. For like tasks, sum uncached input and elapsed time separately over all attempts, including failures and rework. Divide each total by the number of strictly successful tasks. Count each task once. No successes means failure. Investigate repeated exploration, output and waits. Pause rollout on regression or missing evidence.
 
-Automate repeat findings or justify manual checks. Before adding a daily gate check actual defects, native alternatives, offline concurrency and feedback cost.
+When obligations change compare common outcomes too. Retest removed hints after regressions. Automate repeat findings or justify manual checks. Before adding a daily gate check actual defects, native alternatives, offline concurrency and feedback cost.

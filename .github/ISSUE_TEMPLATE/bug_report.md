@@ -1,21 +1,13 @@
 ---
-name: Bug report
-about: Report a bug in DevNorm standards, formal specs, dn CLI, or devnorm-kit build
+name: Report a defect
+about: Share an approved, sanitized example from the standard, dn or Kit
 labels: bug
 ---
 
-## Environment
+Use synthetic examples only. Omit names, credentials, paths, logs and raw transcripts.
+For sensitive reports use the private channel in SECURITY.md.
 
-- `dn --version` / commit SHA:
-- OS & Bun version (`bun --version`):
-- Host agent (Codex / agy / Grok / Claude Code / Cursor / omp):
-
-## Steps to Reproduce
-
-1.
-2.
-
-## Expected vs Actual Behavior
-
-- **Expected**:
-- **Actual** (include raw command, exit code, and stderr/JSON output):
+- Which Kit, dn and host versions were actually in use? Mark unknowns.
+- What behavior was promised? What happened instead?
+- Give the smallest safe reproduction, observed outcome and a valid neighboring case.
+- For an existing feedback draft include its public ID and revision. Avoid internal IDs.

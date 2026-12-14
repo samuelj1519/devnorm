@@ -6,7 +6,7 @@
 
 - [ ] No hand-edits to generated `spec/generated/*`, `spec.lock.json`, or `<!-- devnorm:rule:* -->` blocks
 - [ ] Existing tests are not deleted or weakened (`bun run check:test-guard`)
-- [ ] Card token budgets (`<= 250` tokens/card, `<= 200` router) and `bun run eval:kit` stay green
+- [ ] Run `bun run eval:kit`. Explain changes to reachable text and compare the outcome with shorter or on-demand guidance
 
 ## Verification
 

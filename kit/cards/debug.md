@@ -2,7 +2,7 @@
 id: debug
 rules: [simple-route, test-protection]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 2.1.0
+synced: 2.2.0
 ---
 # Debug & Root Cause
 
@@ -10,4 +10,6 @@ synced: 2.1.0
 - Trace from failure entrypoint to the earliest point of divergence and inspect sibling callers relying on the same invariant.
 - State at least two hypotheses and run the cheapest experiment that discriminates between them.
 - Distinguish real product regressions from environment/sandbox failures; record environment blocks as `not_run` / pending.
-- After fixing, replay the original failing sample and run `dn guard tests`—never delete or weaken failing tests to pass; after 2 failed repairs under one hypothesis, challenge the shared premise and escalate to `formal`.
+- Prefer removing the cause of recurrence. A local fix may cover every entry. Give temporary containment an owner and an exit condition.
+- For serious incidents explain why the defect escaped, spread or defeated earlier measures. Keep evidence in the task. Link systemic follow-up via health.
+- After fixing, replay the original failing sample and run `dn guard tests`—never delete or weaken failing tests to pass; after 2 failed repairs under one hypothesis, challenge the shared premise and escalate to `formal` with prior review. Use `--regression` or `--failed-attempts 2` as applicable. For tracked attempts see `dn route --help` (`--repair`).

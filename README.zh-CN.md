@@ -61,6 +61,10 @@ dn audit --probe
 
 [设计与验证方案](docs/architecture/design-and-verification.md)说明架构取舍和测试价值。方案清单可用 `behaviors` 关联同阶段、同目标的必验项。先读 `currentCards`，保留专项卡和后续义务。`route --brief` 省略模型建议，`handoff --task T1 --brief` 精简历史，省略该选项可查完整回执。用 `bun scripts/eval/cost.ts runs.jsonl baseline` 离线比较每次严格成功的成本，失败尝试也计入。
 
+## 缺陷处理与自愿反馈
+
+用 `dn route --help` 查询修复尝试的登记方式。用 `dn health --help` 核对独立事件、措施修订和未决责任。首次写入 v8 前先停止旧版写入者，见[迁移和证据示例](kit/templates/README.md.tmpl)。原始经验留在项目内。`dn health feedback` 仅生成离线草稿，按授权脱敏后可自愿通过[问题入口](https://github.com/samuelj1519/devnorm/issues/new/choose)反馈。采纳与发布由维护者决定。
+
 ## 模型与实现
 
 | 位置 | 职责 |

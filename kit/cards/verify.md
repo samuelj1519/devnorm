@@ -2,7 +2,7 @@
 id: verify
 rules: [production-recovery, formal-review-gate]
 sources: [standard/2-任务与协作流程.md]
-synced: 2.1.0
+synced: 2.2.0
 ---
 # Verification and acceptance
 

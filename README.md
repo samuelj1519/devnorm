@@ -61,6 +61,10 @@ The [design and verification plan](docs/architecture/design-and-verification.md)
 
 See the [Kit walkthrough](kit/templates/README.md.tmpl) for complete commands, and the [adoption template](templates/项目接入.md) for existing projects. The installed Kit corresponds to its tag. Use a source preview to try changes that have yet to ship.
 
+## Defects and feedback
+
+Use `dn route --help` for repair attempts and `dn health --help` for event IDs, scoped safeguards and outstanding work. Stop old writers before the first v8 write. See the [migration and evidence example](kit/templates/README.md.tmpl). Project evidence stays local. An authorized user can share a reviewed, sanitized `dn health feedback` draft via [Issues](https://github.com/samuelj1519/devnorm/issues/new/choose). The maintainer decides adoption and release.
+
 ## Models and implementation
 
 | Area | Scope |
