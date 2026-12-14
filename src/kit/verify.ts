@@ -214,6 +214,9 @@ export function selectAffectedTests(rootDir: string, base: string): string[] {
       tests.add("./tests/properties-and-diff.test.ts");
     }
     if (/^(src\/dn\/|spec\/)/.test(f)) {
+      tests.add("./tests/health-lifecycle.test.ts");
+      tests.add("./tests/ledger-bridge.test.ts");
+      tests.add("./tests/repair-route.test.ts");
       tests.add("./tests/behavior-acceptance.test.ts");
       tests.add("./tests/stage-handoff.test.ts");
     }
@@ -233,11 +236,13 @@ export function selectAffectedTests(rootDir: string, base: string): string[] {
     )
       tests.add("./tests/task-resume.test.ts");
     if (
-      /^(src\/dn\/(cli\.ts|capabilities\.json)|src\/kit\/build\.ts|kit\/)/.test(
+      /^(src\/dn\/(cli\.ts|feedback\.ts|capabilities\.json)|src\/kit\/build\.ts|kit\/)/.test(
         f,
       )
-    )
+    ) {
       tests.add("./tests/kit-capabilities.test.ts");
+      tests.add("./tests/feedback.test.ts");
+    }
     if (
       f === ".devnorm/config.json" ||
       /^src\/dn\/(delivery|gates|plan)\.ts$/.test(f)

@@ -7,6 +7,7 @@ import capabilities from "./capabilities.json";
 import specIr from "../../spec/generated/spec.json";
 import { runGitTestGuard } from "../guard/test-guard.ts";
 import { sha256File } from "../shared/hash.ts";
+import { draftFeedback, feedbackMarkdown } from "./feedback.ts";
 import { auditProject } from "./audit.ts";
 import {
   checkBudget,
@@ -85,7 +86,16 @@ function parseFlags(args: string[]): {
       const eqIdx = a.indexOf("=");
       const key = a.slice(2, eqIdx < 0 ? undefined : eqIdx);
       if (Object.hasOwn(flags, key))
-        emit({ ok: false, error: "duplicate-flag:--" + key }, 2);
+        emit(
+          {
+            ok: false,
+            error:
+              args.includes("feedback") && args.includes("health")
+                ? "duplicate-flag"
+                : "duplicate-flag:--" + key,
+          },
+          2,
+        );
       if (eqIdx >= 0) {
         flags[key] = a.slice(eqIdx + 1);
       } else {
@@ -186,6 +196,22 @@ const { positional, flags, unknownShortFlag, helpRequested } = parseFlags(
   process.argv.slice(2),
 );
 if (helpRequested) {
+  if (positional[0] === "health")
+    emit({
+      ok: true,
+      usage:
+        "dn health <run|open|finding|prevent|resolve|close|status|feedback> [--help]",
+      finding:
+        "--cycle C --class K --summary TEXT [--event E --target api --affected-version V --sample S --coverage applicable|before|outside|unknown] [--owner A] [--task T] [--blocker]",
+      prevent:
+        "--class K --kind auto-ticket|non-automatable --ref REF [--manual-step TEXT]. Scoped measures also need --cycle C --target api --measure M --owner A --review-at YYYY-MM-DD --expect-revision N (initially 0). Optional --task T --state planned|implemented|verified|active|manual|retired --proof JSON.",
+      proof:
+        "Use class,target,measure and the new revision. For verified or active include version,implementation,check,runner,events and fresh bad/good samples and evidence. Active needs deployment. See the Kit README for a complete example.",
+      resolve:
+        "--cycle C (--finding F or --all-blockers) --evidence TEXT. Records disposition only.",
+      feedback:
+        "[--finding F] [--format md|json] creates a local draft on stdout. Remove private details and obtain approval for the exact copy before sharing. No upload.",
+    });
   if (positional[0] === "budget")
     emit({
       ok: true,
@@ -267,7 +293,16 @@ if (helpRequested) {
   );
 }
 if (unknownShortFlag) {
-  emit({ ok: false, error: `unknown-flag:${unknownShortFlag}` }, 2);
+  emit(
+    {
+      ok: false,
+      error:
+        positional[1] === "feedback"
+          ? "unknown-flag"
+          : `unknown-flag:${unknownShortFlag}`,
+    },
+    2,
+  );
 }
 if (flags.version !== undefined || positional[0] === "--version") {
   if (flags.version !== undefined && flags.version !== true) {
@@ -1355,12 +1390,40 @@ switch (cmd) {
     );
   }
   case "health": {
+    if (sub === "feedback") {
+      const format = optStrFlag(flags, "format") ?? "md";
+      if (
+        positional.length !== 2 ||
+        !["json", "md"].includes(format) ||
+        Object.keys(flags).some(
+          (k) => !["finding", "format", "state-dir", "cwd"].includes(k),
+        )
+      )
+        emit(
+          {
+            ok: false,
+            error: "usage: dn health feedback [--finding F] [--format md|json]",
+          },
+          2,
+        );
+      const result = draftFeedback(
+        cwd,
+        stateDir,
+        optStrFlag(flags, "finding"),
+        VERSION,
+        typeof __DEVNORM_BUILD__ === "undefined" ? null : VERSION,
+      );
+      if (!result.ok) emit(result, 1);
+      if (format === "json") emit(result.draft);
+      process.stdout.write(feedbackMarkdown(result.draft));
+      break;
+    }
     if (!sub || positional.length !== 2) {
       emit(
         {
           ok: false,
           error:
-            "usage: dn health <run|open|finding|prevent|resolve|close|status>",
+            "usage: dn health <run|open|finding|prevent|resolve|close|status|feedback>",
         },
         2,
       );
@@ -1644,7 +1707,7 @@ switch (cmd) {
       {
         ok: false,
         error:
-          "usage: dn health <run|open|finding|prevent|resolve|close|status>",
+          "usage: dn health <run|open|finding|prevent|resolve|close|status|feedback>",
       },
       2,
     );
