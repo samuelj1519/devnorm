@@ -97,6 +97,7 @@ test("tree verification runs both ordinary and release tests and reports the fai
     "src",
     "kit",
     "delivery",
+    "docs",
     "standard",
     "verification",
     "vendor",
@@ -109,6 +110,7 @@ test("tree verification runs both ordinary and release tests and reports the fai
   ])
     symlinkSync(join(root, item), join(cwd, item));
   mkdirSync(join(cwd, "scripts/kit"), { recursive: true });
+  symlinkSync(join(root, "scripts/eval"), join(cwd, "scripts/eval"));
   copyFileSync(
     join(root, "scripts/kit/cli.ts"),
     join(cwd, "scripts/kit/cli.ts"),
