@@ -2,6 +2,8 @@
 
 先读 [AGENTS.md](AGENTS.md) 及本次改动涉及的[标准章节](standard/README.md)。中文技术写作遵循[中文写作微卡片](kit/cards/writing-zh.md)。
 
+演进标准、`dn` 或 Kit 时，按[长期方向](docs/architecture/direction.md)区分人的取舍、项目事实、必要保障和方法提示。在原方案里说明要改善的结果、能否复用或删减、什么证据会让决定改变。模型或宿主升级时复查受影响的指引。放宽已有保障仍按[例外审批](standard/1-工程原则.md#15-阈值管理例外审批与人工评审-5-问)办理。
+
 ## 修改前后检查
 
 使用 `.bun-version` 指定的 Bun。首次准备源码依赖时运行 `bun install --frozen-lockfile`。按实际影响选择检查，记录准确版本、检查结果与未测项。

@@ -7,7 +7,9 @@ English | [简体中文](README.zh-CN.md)
 [![DevNorm Kit](https://img.shields.io/github/v/release/samuelj1519/devnorm-kit?label=devnorm-kit)](https://github.com/samuelj1519/devnorm-kit/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-DevNorm is an engineering standard for individuals and small teams using coding agents. The human owner sets the goal and authorizes writes. `dn` routes work, protects existing tests and checks candidate evidence against Git objects. Formal work requires independent review.
+DevNorm helps individuals and small teams delegate engineering decisions to coding agents. The human owner sets goals, decides which trade-offs are acceptable and authorizes writes. Agents choose methods within those bounds. `dn` routes work, protects existing tests and checks candidate evidence against Git objects. Formal work requires independent review.
+
+Our [long-term direction (Chinese)](docs/architecture/direction.md) explains how to choose between viable approaches and retire guidance that no longer improves outcomes as models advance.
 
 This repository contains the [standard](standard/README.md), Lean 4 and TLA+ models, CLI and build tools. Install [DevNorm Kit](https://github.com/samuelj1519/devnorm-kit) to use the skills and bundled CLI. The Kit is generated from source tags.
 

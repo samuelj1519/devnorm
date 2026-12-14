@@ -7,7 +7,9 @@
 [![DevNorm Kit](https://img.shields.io/github/v/release/samuelj1519/devnorm-kit?label=devnorm-kit)](https://github.com/samuelj1519/devnorm-kit/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-DevNorm 为个人和小团队提供与编程 Agent 协作的开发标准。人负责确定目标和授权。命令行工具 `dn` 对任务分级、保护已有测试，并按准确的 Git 对象核对候选证据。正式任务由非作者独立复核。
+DevNorm 帮助个人和小团队把工程判断交给编程 Agent。人确定目标、取舍并授权写入，Agent 在授权范围内选择方法。`dn` 对任务分级、保护已有测试，并按准确的 Git 对象核对候选证据。正式任务由非作者独立复核。
+
+[长期方向](docs/architecture/direction.md)说明如何在多条可行路线间做选择，以及如何随模型能力提升，逐步撤去不再改善结果的指引。
 
 本仓库维护[标准正文](standard/README.md)、Lean 4 与 TLA+ 模型、CLI 和编译工具。日常使用请安装 [DevNorm Kit](https://github.com/samuelj1519/devnorm-kit)。Kit 由源码标签生成，内含技能和可独立执行的 `dn`。
 
