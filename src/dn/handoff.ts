@@ -431,6 +431,20 @@ export function renderHandoffMarkdown(s: HandoffSnapshot): string {
       ...(r.taskRoutePersisted
         ? ["- 登记卡片 " + (r.cards?.join(", ") ?? "请回查原分级回执")]
         : []),
+      ...(r.repair?.active ?? []).map(
+        (a) =>
+          `- 修复失败 ${a.behavior} / ${a.hypothesis} × ${a.failedAttempts}`,
+      ),
+      ...(r.health?.history === "unknown"
+        ? ["- 当前账本无法核实防复发历史"]
+        : []),
+      ...(r.health?.findings ?? []).map(
+        (f) => `- 关联问题 ${f.id} · ${f.issueClass} · ${f.coverage}`,
+      ),
+      ...(r.health?.pending ?? []).map(
+        (m) =>
+          `- 防复发待办 ${m.issueClass} / ${m.target} · ${m.measureId} r${m.revision} · ${m.state} · ${m.owner ?? "待分配"}`,
+      ),
       ...(r.behaviors ?? []).map(
         (b) => `- ${b.stage} / ${b.target} / ${b.id} → ${b.checks.join(", ")}`,
       ),

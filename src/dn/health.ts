@@ -13,11 +13,24 @@ import { git } from "../shared/git.ts";
 import { ProjectConfigSchema, type ProjectConfig } from "./gates.ts";
 import { openStateDb, resolveStateDir, withImmediateTx } from "./state.ts";
 
+import {
+  checkContext,
+  currentMeasures,
+  pendingMeasures,
+  invalidateMeasures,
+  writeMeasure,
+  type PreventionInput,
+  type HealthPreventionRecord,
+} from "./health-measures.ts";
+export {
+  healthTaskSummary,
+  type HealthPreventionRecord,
+  type PreventionKind,
+} from "./health-measures.ts";
+
 const MAX_CONFIG_BYTES = 1024 * 1024; // 1 MiB cap
 const MAX_CHECK_BUFFER = 4 * 1024 * 1024; // 4 MiB output buffer
 const DEFAULT_HEALTH_TIMEOUT_MS = 60_000;
-
-export type PreventionKind = "auto-ticket" | "non-automatable";
 
 export interface HealthRunCheckResult {
   name: string;
@@ -55,15 +68,12 @@ export interface HealthFindingRecord {
   owner: string | null;
   createdAt: string;
   resolvedAt: string | null;
-}
-
-export interface HealthPreventionRecord {
-  issueClass: string;
-  kind: PreventionKind;
-  ref: string;
-  manualStep: string | null;
-  cycleId: string | null;
-  updatedAt: string;
+  eventId: string;
+  target: string;
+  affectedVersion: string | null;
+  taskId: string | null;
+  sample: string | null;
+  coverage: string;
 }
 
 export interface HealthCycleStatus {
@@ -82,6 +92,12 @@ export interface HealthCycleStatus {
   missingPreventionClasses: string[];
   canClose: boolean;
   findings: HealthFindingRecord[];
+  snapshot: "live" | "frozen" | "unknown";
+  registrations: Pick<
+    HealthPreventionRecord,
+    "issueClass" | "target" | "measureId" | "revision" | "state"
+  >[];
+  pending: ReturnType<typeof pendingMeasures>;
 }
 
 export interface HealthStatusReport {
@@ -90,6 +106,8 @@ export interface HealthStatusReport {
   stateStorePresent: boolean;
   cycles: HealthCycleStatus[];
   preventions: HealthPreventionRecord[];
+  history: "known" | "unknown";
+  pending: ReturnType<typeof pendingMeasures>;
 }
 
 function validateDirectory(cwd: string): string | null {
@@ -360,7 +378,7 @@ export function openHealthCycle(opts: {
     return withImmediateTx(db, () => {
       const existing = db
         .query(
-          `SELECT id, owner, status, created_at, closed_at FROM health_cycles WHERE id = ?1`,
+          `SELECT id, owner, status, created_at, closed_at FROM health_periods WHERE id = ?1`,
         )
         .get(cycleId) as {
         id: string;
@@ -389,7 +407,7 @@ export function openHealthCycle(opts: {
       }
       const now = new Date().toISOString();
       db.query(
-        `INSERT INTO health_cycles (id, owner, status, created_at, closed_at) VALUES (?1, ?2, 'open', ?3, NULL)`,
+        `INSERT INTO health_periods (id, owner, status, created_at, closed_at) VALUES (?1, ?2, 'open', ?3, NULL)`,
       ).run(cycleId, owner, now);
       return {
         ok: true,
@@ -405,10 +423,6 @@ export function openHealthCycle(opts: {
   }
 }
 
-/**
- * `dn health finding`: records a finding in an open cycle and reports cumulative occurrence count
- * across cycles + whether structural prevention is required (`count >= 2 && !hasPrevention`).
- */
 export function recordHealthFinding(opts: {
   cwd: string;
   cycleId: string;
@@ -416,66 +430,106 @@ export function recordHealthFinding(opts: {
   summary: string;
   isBlocker?: boolean | undefined;
   owner?: string | undefined;
+  eventId?: string | undefined;
+  target?: string | undefined;
+  affectedVersion?: string | undefined;
+  taskId?: string | undefined;
+  sample?: string | undefined;
+  coverage?: string | undefined;
   stateDir?: string | undefined;
 }) {
-  if (!validateDirectory(opts.cwd)) {
+  if (!validateDirectory(opts.cwd))
     return { ok: false, error: `invalid-cwd:${opts.cwd}` };
-  }
-  const cycleId = opts.cycleId.trim();
-  const issueClass = opts.issueClass.trim();
-  const summary = opts.summary.trim();
+  const cycleId = opts.cycleId.trim(),
+    issueClass = opts.issueClass.trim(),
+    summary = opts.summary.trim();
   if (!cycleId) return { ok: false, error: "cycle-id-required" };
   if (!issueClass) return { ok: false, error: "issue-class-required" };
   if (!summary) return { ok: false, error: "summary-required" };
-  const isBlocker = opts.isBlocker === true;
-  const owner = opts.owner?.trim() || null;
-
+  const isBlocker = opts.isBlocker === true,
+    owner = opts.owner?.trim() || null;
+  const target = opts.target?.trim() || "",
+    taskId = opts.taskId?.trim() || null;
+  const sample = opts.sample?.trim() || null,
+    affectedVersion = opts.affectedVersion?.trim() || null;
+  const coverage = opts.coverage ?? "unknown";
+  if (!["applicable", "outside", "before", "unknown"].includes(coverage))
+    return { ok: false, error: "invalid-coverage" };
+  if (coverage !== "unknown" && (!target || !affectedVersion || !sample))
+    return { ok: false, error: "coverage-requires-target-version-and-sample" };
+  const proposedId = `hf-${randomUUID().slice(0, 12)}`;
+  const eventId = opts.eventId?.trim() || proposedId;
   const db = openStateDb(opts.cwd, opts.stateDir);
   try {
     return withImmediateTx(db, () => {
-      const cycle = db
-        .query(`SELECT id, status FROM health_cycles WHERE id = ?1`)
-        .get(cycleId) as { id: string; status: string } | null;
-      if (!cycle) return { ok: false, error: "cycle-not-found", cycleId };
-      if (cycle.status === "closed") {
-        return { ok: false, error: "cycle-already-closed", cycleId };
-      }
-
-      const findingId = `hf-${randomUUID().slice(0, 12)}`;
-      const now = new Date().toISOString();
-      db.query(
-        `INSERT INTO health_findings
-           (id, cycle_id, issue_class, summary, is_blocker, resolved, resolve_evidence, owner, created_at, resolved_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 0, NULL, ?6, ?7, NULL)`,
-      ).run(
-        findingId,
-        cycleId,
+      const facts = [
         issueClass,
         summary,
-        isBlocker ? 1 : 0,
+        Number(isBlocker),
         owner,
-        now,
+        target,
+        affectedVersion,
+        taskId,
+        sample,
+        coverage,
+      ];
+      const existing = db
+        .query<
+          { id: string; cycle_id: string; matches: number },
+          Array<string | number | null>
+        >(
+          `
+        SELECT id,cycle_id,(issue_class,summary,is_blocker,owner,target,affected_version,task_id,sample,coverage)
+        IS (?,?,?,?,?,?,?,?,?) AS matches FROM health_events WHERE event_id=?
+      `,
+        )
+        .get(...facts, eventId);
+      if (existing && !existing.matches)
+        return { ok: false, error: "event-id-conflict", eventId };
+      const measures = currentMeasures(
+        db,
+        "issue_class=? AND target=?",
+        issueClass,
+        target,
       );
-
-      const countRow = db
-        .query(
-          `SELECT COUNT(*) AS cnt FROM health_findings WHERE issue_class = ?1`,
+      if (existing?.cycle_id !== cycleId) {
+        const error = checkContext(db, cycleId, taskId);
+        if (error) return error;
+      }
+      if (!existing) {
+        const now = new Date().toISOString();
+        db.query(
+          `INSERT INTO health_events
+          (id,cycle_id,created_at,event_id,issue_class,summary,is_blocker,owner,target,affected_version,task_id,sample,coverage)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        ).run(proposedId, cycleId, now, eventId, ...facts);
+        if (coverage === "applicable")
+          invalidateMeasures(db, measures, eventId, cycleId, now);
+      }
+      const classOccurrences = db
+        .query<{ n: number }, [string]>(
+          "SELECT COUNT(*) n FROM health_events WHERE issue_class=?",
         )
-        .get(issueClass) as { cnt: number };
-      const prevRow = db
-        .query(
-          `SELECT issue_class FROM health_preventions WHERE issue_class = ?1`,
-        )
-        .get(issueClass);
-      const classOccurrences = Number(countRow.cnt);
-      const hasPrevention = Boolean(prevRow);
-
+        .get(issueClass)!.n;
+      const hasPrevention = measures.some((m) => m.state !== "retired");
       return {
         ok: true,
-        findingId,
-        cycleId,
+        reused: !!existing,
+        findingId: existing?.id ?? proposedId,
+        cycleId: existing?.cycle_id ?? cycleId,
+        eventId,
         issueClass,
         isBlocker,
+        coverage,
+        missingFacts:
+          coverage === "unknown"
+            ? [
+                ...(!target ? ["target"] : []),
+                ...(!affectedVersion ? ["affected-version"] : []),
+                ...(!sample ? ["sample"] : []),
+                "coverage",
+              ]
+            : [],
         classOccurrences,
         hasPrevention,
         requiresPrevention: classOccurrences >= 2 && !hasPrevention,
@@ -486,75 +540,24 @@ export function recordHealthFinding(opts: {
   }
 }
 
-/**
- * `dn health prevent`: registers monotonic structural prevention (`auto-ticket` or
- * `non-automatable` with mandatory `manualStep`) for an `issueClass`.
- */
-export function registerHealthPrevention(opts: {
-  cwd: string;
-  issueClass: string;
-  kind: PreventionKind;
-  ref: string;
-  manualStep?: string | undefined;
-  cycleId?: string | undefined;
-  stateDir?: string | undefined;
-}) {
-  if (!validateDirectory(opts.cwd)) {
+export function registerHealthPrevention(
+  opts: PreventionInput & { cwd: string; stateDir?: string | undefined },
+) {
+  if (!validateDirectory(opts.cwd))
     return { ok: false, error: `invalid-cwd:${opts.cwd}` };
-  }
-  const issueClass = opts.issueClass.trim();
-  const ref = opts.ref.trim();
-  const manualStep = opts.manualStep?.trim() || null;
-  const cycleId = opts.cycleId?.trim() || null;
-  if (!issueClass) return { ok: false, error: "issue-class-required" };
-  if (opts.kind !== "auto-ticket" && opts.kind !== "non-automatable") {
+  if (!opts.issueClass.trim())
+    return { ok: false, error: "issue-class-required" };
+  if (opts.kind !== "auto-ticket" && opts.kind !== "non-automatable")
     return {
       ok: false,
       error: "invalid-prevention-kind: use auto-ticket|non-automatable",
     };
-  }
-  if (!ref) return { ok: false, error: "prevention-ref-required" };
-  if (opts.kind === "non-automatable" && !manualStep) {
-    return {
-      ok: false,
-      error: "manual-step-required-for-non-automatable",
-    };
-  }
-
+  if (!opts.ref.trim()) return { ok: false, error: "prevention-ref-required" };
+  if (opts.kind === "non-automatable" && !opts.manualStep?.trim())
+    return { ok: false, error: "manual-step-required-for-non-automatable" };
   const db = openStateDb(opts.cwd, opts.stateDir);
   try {
-    return withImmediateTx(db, () => {
-      if (cycleId) {
-        const cycle = db
-          .query(`SELECT id, status FROM health_cycles WHERE id = ?1`)
-          .get(cycleId) as { id: string; status: string } | null;
-        if (!cycle) return { ok: false, error: "cycle-not-found", cycleId };
-        if (cycle.status === "closed") {
-          return { ok: false, error: "cycle-already-closed", cycleId };
-        }
-      }
-      const now = new Date().toISOString();
-      db.query(
-        `INSERT INTO health_preventions (issue_class, kind, ref, manual_step, cycle_id, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(issue_class) DO UPDATE SET
-           kind = excluded.kind,
-           ref = excluded.ref,
-           manual_step = excluded.manual_step,
-           cycle_id = excluded.cycle_id,
-           updated_at = excluded.updated_at`,
-      ).run(issueClass, opts.kind, ref, manualStep, cycleId, now);
-
-      return {
-        ok: true,
-        issueClass,
-        kind: opts.kind,
-        ref,
-        manualStep,
-        cycleId,
-        updatedAt: now,
-      };
-    });
+    return withImmediateTx(db, () => writeMeasure(db, opts));
   } finally {
     db.close();
   }
@@ -562,7 +565,7 @@ export function registerHealthPrevention(opts: {
 
 /**
  * `dn health resolve`: resolves a specific finding or all open blockers in an open cycle
- * with mandatory verification evidence (idempotent; never clobbers prior evidence).
+ * with a disposition reference. This never verifies or activates a prevention.
  */
 export function resolveHealthFindings(opts: {
   cwd: string;
@@ -593,7 +596,7 @@ export function resolveHealthFindings(opts: {
   try {
     return withImmediateTx(db, () => {
       const cycle = db
-        .query(`SELECT id, status FROM health_cycles WHERE id = ?1`)
+        .query(`SELECT id, status FROM health_periods WHERE id = ?1`)
         .get(cycleId) as { id: string; status: string } | null;
       if (!cycle) return { ok: false, error: "cycle-not-found", cycleId };
       if (cycle.status === "closed") {
@@ -604,7 +607,7 @@ export function resolveHealthFindings(opts: {
       if (findingId) {
         const row = db
           .query(
-            `SELECT id, resolved FROM health_findings WHERE id = ?1 AND cycle_id = ?2`,
+            `SELECT id, resolved FROM health_events WHERE id = ?1 AND cycle_id = ?2`,
           )
           .get(findingId, cycleId) as { id: string; resolved: number } | null;
         if (!row) {
@@ -625,7 +628,7 @@ export function resolveHealthFindings(opts: {
           };
         }
         db.query(
-          `UPDATE health_findings
+          `UPDATE health_events
            SET resolved = 1, resolve_evidence = ?2, resolved_at = ?3
            WHERE id = ?1 AND resolved = 0`,
         ).run(findingId, evidence, now);
@@ -640,7 +643,7 @@ export function resolveHealthFindings(opts: {
 
       const res = db
         .query(
-          `UPDATE health_findings
+          `UPDATE health_events
            SET resolved = 1, resolve_evidence = ?2, resolved_at = ?3
            WHERE cycle_id = ?1 AND is_blocker = 1 AND resolved = 0`,
         )
@@ -660,69 +663,67 @@ export function resolveHealthFindings(opts: {
 function evaluateCycleClosure(
   db: Database,
   cycleId: string,
-): {
-  openBlockers: number;
-  recurringClasses: Array<{
-    issueClass: string;
-    totalOccurrences: number;
-    hasPrevention: boolean;
-  }>;
-  missingPreventionClasses: string[];
-  canClose: boolean;
-} {
-  const blockerRow = db
-    .query(
-      `SELECT COUNT(*) AS cnt FROM health_findings
-       WHERE cycle_id = ?1 AND is_blocker = 1 AND resolved = 0`,
+  measures: HealthPreventionRecord[],
+  legacy = false,
+) {
+  const table = legacy ? "health_findings" : "health_events";
+  const openBlockers = db
+    .query<{ n: number }, [string]>(
+      `SELECT COUNT(*) n FROM ${table} WHERE cycle_id=? AND is_blocker=1 AND resolved=0`,
     )
-    .get(cycleId) as { cnt: number };
-  const openBlockers = Number(blockerRow.cnt);
-
-  const cycleClasses = db
-    .query(
-      `SELECT DISTINCT issue_class FROM health_findings WHERE cycle_id = ?1 ORDER BY issue_class`,
+    .get(cycleId)!.n;
+  const groups = db
+    .query<{ issueClass: string; target: string; total: number }, [string]>(
+      `
+    SELECT DISTINCT issue_class AS issueClass,${legacy ? "''" : "target"} AS target,
+    (SELECT COUNT(*) FROM ${table} all_events WHERE all_events.issue_class=f.issue_class) AS total
+    FROM ${table} f WHERE cycle_id=? ORDER BY issue_class,target
+  `,
     )
-    .all(cycleId) as Array<{ issue_class: string }>;
-
-  const recurringClasses: Array<{
-    issueClass: string;
-    totalOccurrences: number;
-    hasPrevention: boolean;
-  }> = [];
-  const missingPreventionClasses: string[] = [];
-
-  for (const row of cycleClasses) {
-    const cls = row.issue_class;
-    const totalRow = db
-      .query(
-        `SELECT COUNT(*) AS cnt FROM health_findings WHERE issue_class = ?1`,
-      )
-      .get(cls) as { cnt: number };
-    const totalOccurrences = Number(totalRow.cnt);
-    if (totalOccurrences >= 2) {
-      const hasPrevention = Boolean(
-        db
-          .query(
-            `SELECT issue_class FROM health_preventions WHERE issue_class = ?1`,
-          )
-          .get(cls),
-      );
-      recurringClasses.push({
-        issueClass: cls,
-        totalOccurrences,
-        hasPrevention,
-      });
-      if (!hasPrevention) {
-        missingPreventionClasses.push(cls);
-      }
-    }
+    .all(cycleId);
+  const relevant = measures.filter(
+    (m) =>
+      m.state !== "retired" &&
+      (m.cycleId === cycleId ||
+        groups.some(
+          (g) => g.issueClass === m.issueClass && g.target === m.target,
+        )),
+  );
+  const classes = new Map<
+    string,
+    HealthCycleStatus["recurringClasses"][number]
+  >();
+  for (const g of groups) {
+    if (g.total < 2) continue;
+    const row = classes.get(g.issueClass) ?? {
+      issueClass: g.issueClass,
+      totalOccurrences: g.total,
+      hasPrevention: true,
+    };
+    row.hasPrevention &&= relevant.some(
+      (m) => m.issueClass === g.issueClass && m.target === g.target,
+    );
+    classes.set(g.issueClass, row);
   }
-
+  const recurringClasses = [...classes.values()];
+  const missingPreventionClasses = recurringClasses
+    .filter((c) => !c.hasPrevention)
+    .map((c) => c.issueClass);
   return {
     openBlockers,
     recurringClasses,
     missingPreventionClasses,
-    canClose: openBlockers === 0 && missingPreventionClasses.length === 0,
+    registrations: relevant.map(
+      ({ issueClass, target, measureId, revision, state }) => ({
+        issueClass,
+        target,
+        measureId,
+        revision,
+        state,
+      }),
+    ),
+    pending: pendingMeasures(relevant),
+    canClose: openBlockers === 0 && !missingPreventionClasses.length,
   };
 }
 
@@ -745,7 +746,7 @@ export function closeHealthCycle(opts: {
   try {
     return withImmediateTx(db, () => {
       const cycle = db
-        .query(`SELECT id, status, closed_at FROM health_cycles WHERE id = ?1`)
+        .query(`SELECT id, status, closed_at FROM health_periods WHERE id = ?1`)
         .get(cycleId) as {
         id: string;
         status: string;
@@ -761,7 +762,7 @@ export function closeHealthCycle(opts: {
         };
       }
 
-      const check = evaluateCycleClosure(db, cycleId);
+      const check = evaluateCycleClosure(db, cycleId, currentMeasures(db));
       if (!check.canClose) {
         const reasons: string[] = [];
         if (check.openBlockers > 0) {
@@ -787,13 +788,15 @@ export function closeHealthCycle(opts: {
 
       const closedAt = new Date().toISOString();
       db.query(
-        `UPDATE health_cycles SET status = 'closed', closed_at = ?2 WHERE id = ?1`,
-      ).run(cycleId, closedAt);
+        `UPDATE health_periods SET status = 'closed', closed_at = ?2, close_snapshot=?3 WHERE id = ?1`,
+      ).run(cycleId, closedAt, JSON.stringify(check));
 
       return {
         ok: true,
         cycleId,
         closed: true,
+        registrations: check.registrations,
+        pending: check.pending,
         closedAt,
         openBlockers: 0,
         missingPreventionClasses: [] as string[],
@@ -814,6 +817,11 @@ export function renderHealthStatusMarkdown(r: HealthStatusReport): string {
   );
   lines.push(`- **Cycles**: ${r.cycles.length}`);
   lines.push(`- **Registered Preventions**: ${r.preventions.length}`);
+  lines.push(`- History: ${r.history}`);
+  for (const m of r.pending)
+    lines.push(
+      `- Pending: ${m.issueClass} / ${m.target || "unknown"} / ${m.measureId || m.revision} (${m.state}${m.overdue ? ", overdue" : ""}), owner ${m.owner ?? "unknown"}, review ${m.reviewAt ?? "unknown"}`,
+    );
   lines.push("");
 
   for (const c of r.cycles) {
@@ -823,6 +831,11 @@ export function renderHealthStatusMarkdown(r: HealthStatusReport): string {
     lines.push(
       `- Owner: ${c.owner ?? "unassigned"} · Findings: ${c.findingsCount} · Open Blockers: ${c.openBlockers}`,
     );
+    lines.push(`- Snapshot: ${c.snapshot}`);
+    for (const m of c.pending)
+      lines.push(
+        `- Carry: ${m.issueClass} / ${m.target || "unknown"} / ${m.measureId || m.revision}, ${m.owner ?? "unknown"}, ${m.reviewAt ?? "unknown"}`,
+      );
     if (c.missingPreventionClasses.length > 0) {
       lines.push(
         `- Missing Prevention (≥2 occurrences): ${c.missingPreventionClasses.join(", ")}`,
@@ -873,176 +886,139 @@ export function getHealthStatus(opts: {
     "state.sqlite",
   );
 
-  if (!existsSync(dbPath)) {
-    if (cycleFilter) {
-      return { ok: false, error: "cycle-not-found" };
-    }
+  const result = (
+    present: boolean,
+    cycles: HealthCycleStatus[] = [],
+    preventions: HealthPreventionRecord[] = [],
+    history: "known" | "unknown" = "unknown",
+  ) => {
     const report: HealthStatusReport = {
       ok: true,
       generatedAt: new Date().toISOString(),
-      stateStorePresent: false,
-      cycles: [],
-      preventions: [],
+      stateStorePresent: present,
+      cycles,
+      preventions,
+      history,
+      pending: pendingMeasures(preventions),
     };
     return {
-      ok: true,
+      ok: true as const,
       format,
       report,
       markdown: renderHealthStatusMarkdown(report),
     };
-  }
-
+  };
+  let db: Database | undefined;
   try {
-    if (!statSync(dbPath).isFile()) {
+    if (!existsSync(dbPath))
+      return cycleFilter
+        ? { ok: false, error: "cycle-not-found" }
+        : result(false);
+    if (!statSync(dbPath).isFile())
       return { ok: false, error: "state-db-not-a-file" };
-    }
-  } catch (err) {
-    return { ok: false, error: `state-db-stat-failed:${String(err)}` };
-  }
-
-  let db: Database | null = null;
-  try {
     db = new Database(dbPath, { readonly: true });
-    try {
-      db.exec("PRAGMA busy_timeout = 5000;");
-    } catch {
-      // Non-fatal on strictly read-only filesystems
-    }
-
+    db.exec("PRAGMA busy_timeout=5000; BEGIN");
+    const version = db
+      .query<{ user_version: number }, []>("PRAGMA user_version")
+      .get()!.user_version;
+    if (version > 8) return { ok: false, error: "unsupported-newer-ledger" };
+    const legacy = version < 8;
     const tables = new Set(
-      (
-        db
-          .query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
-          .all() as Array<{ name: string }>
-      ).map((t) => t.name),
-    );
-    const hasHealthTables =
-      tables.has("health_cycles") &&
-      tables.has("health_findings") &&
-      tables.has("health_preventions");
-
-    if (!hasHealthTables) {
-      if (cycleFilter) {
-        return { ok: false, error: "cycle-not-found" };
-      }
-      const report: HealthStatusReport = {
-        ok: true,
-        generatedAt: new Date().toISOString(),
-        stateStorePresent: true,
-        cycles: [],
-        preventions: [],
-      };
-      return {
-        ok: true,
-        format,
-        report,
-        markdown: renderHealthStatusMarkdown(report),
-      };
-    }
-
-    const cycleRows = (
-      cycleFilter
-        ? db
-            .query(
-              `SELECT id, owner, status, created_at, closed_at FROM health_cycles WHERE id = ?1`,
-            )
-            .all(cycleFilter)
-        : db
-            .query(
-              `SELECT id, owner, status, created_at, closed_at FROM health_cycles ORDER BY created_at DESC LIMIT 20`,
-            )
-            .all()
-    ) as Array<{
-      id: string;
-      owner: string | null;
-      status: "open" | "closed";
-      created_at: string;
-      closed_at: string | null;
-    }>;
-
-    if (cycleFilter && cycleRows.length === 0) {
-      return { ok: false, error: "cycle-not-found" };
-    }
-
-    const cycles: HealthCycleStatus[] = cycleRows.map((c) => {
-      const findingRows = db!
-        .query(
-          `SELECT id, cycle_id, issue_class, summary, is_blocker, resolved, resolve_evidence, owner, created_at, resolved_at
-           FROM health_findings WHERE cycle_id = ?1 ORDER BY created_at ASC`,
+      db
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_schema WHERE type='table'",
         )
-        .all(c.id) as Array<{
-        id: string;
-        cycle_id: string;
-        issue_class: string;
-        summary: string;
-        is_blocker: number;
+        .all()
+        .map((t) => t.name),
+    );
+    const names = legacy
+      ? ["health_cycles", "health_findings", "health_preventions"]
+      : ["health_periods", "health_events", "health_measures"];
+    if (!names.every((n) => tables.has(n))) {
+      if (version >= 7 || names.some((n) => tables.has(n)))
+        return { ok: false, error: "incomplete-health-ledger" };
+      return cycleFilter
+        ? { ok: false, error: "cycle-not-found" }
+        : result(true);
+    }
+    const periods = db
+      .query<
+        {
+          id: string;
+          owner: string | null;
+          status: "open" | "closed";
+          created_at: string;
+          closed_at: string | null;
+          close_snapshot: string | null;
+        },
+        string[]
+      >(
+        `SELECT * FROM ${names[0]} ${cycleFilter ? "WHERE id=?" : "ORDER BY created_at DESC,rowid DESC LIMIT 20"}`,
+      )
+      .all(...(cycleFilter ? [cycleFilter] : []));
+    if (cycleFilter && !periods.length)
+      return { ok: false, error: "cycle-not-found" };
+    const measures = legacy
+      ? db
+          .query<HealthPreventionRecord, []>(
+            `
+      SELECT issue_class issueClass,kind,ref,manual_step manualStep,cycle_id cycleId,updated_at updatedAt,
+      '' target,'' measureId,1 revision,'planned' state,NULL owner,NULL reviewAt,NULL taskId,NULL proof
+      FROM health_preventions ORDER BY issue_class
+    `,
+          )
+          .all()
+          .map((m) => ({ ...m, counterexamples: [] }))
+      : currentMeasures(db);
+    const findingsFor = db.query<
+      Omit<HealthFindingRecord, "isBlocker" | "resolved"> & {
+        isBlocker: number;
         resolved: number;
-        resolve_evidence: string | null;
-        owner: string | null;
-        created_at: string;
-        resolved_at: string | null;
-      }>;
-      const closure = evaluateCycleClosure(db!, c.id);
+      },
+      [string]
+    >(`
+      SELECT id,cycle_id cycleId,issue_class issueClass,summary,is_blocker isBlocker,resolved,resolve_evidence resolveEvidence,
+      owner,created_at createdAt,resolved_at resolvedAt,
+      ${
+        legacy
+          ? "id eventId,'' target,NULL affectedVersion,NULL taskId,NULL sample,'unknown' coverage"
+          : "event_id eventId,target,affected_version affectedVersion,task_id taskId,sample,coverage"
+      }
+      FROM ${names[1]} WHERE cycle_id=? ORDER BY created_at,rowid`);
+    const cycles = periods.map((c): HealthCycleStatus => {
+      const findings = findingsFor.all(c.id).map((f) => ({
+        ...f,
+        isBlocker: !!f.isBlocker,
+        resolved: !!f.resolved,
+      }));
+      const open = c.status === "open";
+      const closure: ReturnType<typeof evaluateCycleClosure> = open
+        ? evaluateCycleClosure(db!, c.id, measures, legacy)
+        : c.close_snapshot
+          ? JSON.parse(c.close_snapshot)
+          : {
+              openBlockers: findings.filter((f) => f.isBlocker && !f.resolved)
+                .length,
+              recurringClasses: [],
+              missingPreventionClasses: [],
+              registrations: [],
+              pending: [],
+              canClose: false,
+            };
       return {
         id: c.id,
         owner: c.owner,
         status: c.status,
         createdAt: c.created_at,
         closedAt: c.closed_at,
-        findingsCount: findingRows.length,
-        openBlockers: closure.openBlockers,
-        recurringClasses: closure.recurringClasses,
-        missingPreventionClasses: closure.missingPreventionClasses,
-        canClose: c.status === "open" && closure.canClose,
-        findings: findingRows.map((f) => ({
-          id: f.id,
-          cycleId: f.cycle_id,
-          issueClass: f.issue_class,
-          summary: f.summary,
-          isBlocker: f.is_blocker === 1,
-          resolved: f.resolved === 1,
-          resolveEvidence: f.resolve_evidence,
-          owner: f.owner,
-          createdAt: f.created_at,
-          resolvedAt: f.resolved_at,
-        })),
+        snapshot: open ? "live" : c.close_snapshot ? "frozen" : "unknown",
+        findingsCount: findings.length,
+        findings,
+        ...closure,
+        canClose: open && closure.canClose,
       };
     });
-
-    const prevRows = db
-      .query(
-        `SELECT issue_class, kind, ref, manual_step, cycle_id, updated_at
-         FROM health_preventions ORDER BY issue_class ASC`,
-      )
-      .all() as Array<{
-      issue_class: string;
-      kind: PreventionKind;
-      ref: string;
-      manual_step: string | null;
-      cycle_id: string | null;
-      updated_at: string;
-    }>;
-
-    const report: HealthStatusReport = {
-      ok: true,
-      generatedAt: new Date().toISOString(),
-      stateStorePresent: true,
-      cycles,
-      preventions: prevRows.map((p) => ({
-        issueClass: p.issue_class,
-        kind: p.kind,
-        ref: p.ref,
-        manualStep: p.manual_step,
-        cycleId: p.cycle_id,
-        updatedAt: p.updated_at,
-      })),
-    };
-    return {
-      ok: true,
-      format,
-      report,
-      markdown: renderHealthStatusMarkdown(report),
-    };
+    return result(true, cycles, measures, legacy ? "unknown" : "known");
   } catch (err) {
     return { ok: false, error: `state-db-read-failed:${String(err)}` };
   } finally {

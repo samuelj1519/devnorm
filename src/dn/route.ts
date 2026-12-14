@@ -1,5 +1,6 @@
 import specIr from "../../spec/generated/spec.json";
 import { diffScope } from "../shared/git.ts";
+import type { summarizeRepairs } from "./repair.ts";
 import {
   loadProjectConfig,
   type RoleConfig,
@@ -26,6 +27,7 @@ export interface StrictRouteInput extends RouteInput {
   direct?: boolean | undefined;
   regression?: boolean | undefined;
   failedAttempts?: number | undefined;
+  repair?: ReturnType<typeof summarizeRepairs>;
 }
 
 export type StrictRouteResult =
@@ -138,7 +140,11 @@ function buildVerdict(opts: {
   const wants = (id: string, re: RegExp) =>
     areas?.includes(id) || re.test(task);
   const readOnly = READ_ONLY.test(task.trim());
-  const debug = wants("debug", DEBUG_KEYWORDS);
+  const debug =
+    opts.input.regression ||
+    (opts.input.failedAttempts ?? 0) >= 2 ||
+    !!opts.input.repair ||
+    wants("debug", DEBUG_KEYWORDS);
   const cards: string[] = [];
   if (opts.needsPriorReview) cards.push("prior-review");
   if (formal) cards.push("design");
@@ -250,9 +256,15 @@ export function evaluateRouteStrict(
   if (input.regression) {
     signals.push("confirmed-regression");
   }
-  if ((input.failedAttempts ?? 0) >= 2) {
+  let failed = input.failedAttempts ?? 0;
+  for (const group of input.repair?.active ?? [])
+    failed = Math.max(failed, group.failedAttempts);
+  if (failed >= 2) {
     known = false;
-    signals.push(`repeated-failed-repairs:${input.failedAttempts}`);
+    signals.push(`repeated-failed-repairs:${failed}`);
+  } else if (input.repair?.escalations) {
+    known = false;
+    signals.push("repair-escalation-retained");
   }
 
   if (input.diffBase) {

@@ -36,6 +36,7 @@ import {
 import { initProjectHarness } from "./init.ts";
 import { parseUniqueJson, readPlanSet } from "./plan.ts";
 import { reconcile, reconcileBatch } from "./reconcile.ts";
+import { parseRepair, type Repair } from "./repair.ts";
 import { checkDeliveryReport, reportHelp } from "./report.ts";
 import {
   handoffReview,
@@ -46,7 +47,11 @@ import {
   recordTaskRoute,
   signReview,
 } from "./review.ts";
-import { evaluateRouteStrict, specialistCards } from "./route.ts";
+import {
+  evaluateRouteStrict,
+  specialistCards,
+  type RouteVerdict,
+} from "./route.ts";
 import { openStateDb } from "./state.ts";
 import { resolveGitRepoRoot } from "../shared/git.ts";
 
@@ -203,10 +208,13 @@ if (helpRequested) {
         "--known|--unknown --reversible|--irreversible --bounded|--unbounded --contract|--no-contract --core-product|--no-core-product --guarantee|--no-guarantee",
       escalation:
         "--regression or --failed-attempts N. Reserve --direct for confirmed simple work.",
+      repair:
+        "--task-id ID --repair JSON records {taskId,behavior,hypothesis,attempt,candidate,result}. Keep the same attempt ID on replay. Use the full lowercase Git tree or diff digest (40/64 hex). Results: failed, recovered, environment, inconclusive. Two distinct failures under one hypothesis require prior review.",
       plan: "For formal tasks use --task-id ID and one of --plan-file PATH, --plan-sha SHA256 or --plan-set MANIFEST.json. Paths are repo-relative. Optional behaviors map {id,stage,target,checks:[id,...]} to mandatory checks at that stage and target.",
       examples: [
         'dn route --task "Adjust contrast" --direct --area ui',
         "dn route --task Checkout --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main",
+        'dn route --task Totals --direct --task-id T1 --repair \'{"taskId":"T1","behavior":"total","hypothesis":"rounding","attempt":"a1","candidate":"0123456789abcdef0123456789abcdef01234567","result":"failed"}\'',
       ],
       receipt:
         "Read currentCards first. Keep cards for later stages. --brief omits model suggestions. Match taskRoutePersisted, taskId, routeRevision and planSha256. If unclear, run dn handoff --task T1 before retrying.",
@@ -491,6 +499,7 @@ switch (cmd) {
       "no-guarantee",
       "regression",
       "failed-attempts",
+      "repair",
       "plan-file",
       "plan-sha",
       "plan-set",
@@ -609,7 +618,35 @@ switch (cmd) {
 
     const routeCwd = reqVal("cwd") ?? cwd;
     const task = reqVal("task") ?? "";
-    const routeTaskId = optStrFlag(flags, "task-id");
+    const routeTaskId = optStrFlag(flags, "task-id")?.trim();
+    const rawRepair = optStrFlag(flags, "repair");
+    let repair: Repair | undefined;
+    if (rawRepair) {
+      if (!routeTaskId)
+        emit(
+          {
+            ok: false,
+            error: "repair-requires-task-id",
+            taskRoutePersisted: false,
+          },
+          2,
+        );
+      try {
+        repair = parseRepair(rawRepair, routeTaskId);
+      } catch (error) {
+        emit(
+          {
+            ok: false,
+            error:
+              error instanceof SyntaxError
+                ? "invalid-repair-json"
+                : (error as Error).message,
+            taskRoutePersisted: false,
+          },
+          2,
+        );
+      }
+    }
     const routeStateDir = optStrFlag(flags, "state-dir");
     const diffBase = reqVal("diff-base");
     const routePlanFile = optStrFlag(flags, "plan-file");
@@ -672,7 +709,7 @@ switch (cmd) {
       planSource = "file:" + name;
       routePlanSha = sha256File(physical);
     }
-    const res = evaluateRouteStrict({
+    const input = {
       cwd: routeCwd,
       task,
       areas,
@@ -688,21 +725,18 @@ switch (cmd) {
       regression: isRegression,
       failedAttempts,
       diffBase,
-    });
-    if (!res.ok) emit({ ...res, taskRoutePersisted: false }, 2);
-    const { recommended_roles, ...core } = res;
-    const currentCards =
-      core.class === "direct"
-        ? core.cards
-        : ["design", ...specialistCards(core.cards)];
-    const receipt = {
-      ...core,
-      currentCards,
-      ...(brief ? {} : { recommended_roles }),
     };
+    const receipt = ({ recommended_roles, ...core }: RouteVerdict) => ({
+      ...core,
+      currentCards:
+        core.class === "direct"
+          ? core.cards
+          : ["design", ...specialistCards(core.cards)],
+      ...(brief ? {} : { recommended_roles }),
+    });
     let behaviors: ReturnType<typeof readPlanSet>["behaviors"];
     if (routePlanSet) {
-      if (res.class !== "formal" || !routeTaskId)
+      if (!routeTaskId)
         emit({ ok: false, error: "plan-set-requires-formal-task-id" }, 2);
       try {
         const plan = readPlanSet(routeCwd, routePlanSet);
@@ -736,25 +770,33 @@ switch (cmd) {
       const persisted = recordTaskRoute({
         cwd: routeCwd,
         taskId: routeTaskId,
-        tier: res.class,
-        priorReviewRequired: res.prior_review,
-        reviewRequired: res.class === "formal",
-        requirePlanBinding: res.prior_review,
+        input,
+        repair,
         summary: task || undefined,
         planSha256: routePlanSha,
         planSource,
         targetRef: reqVal("target-ref"),
         remote: reqVal("remote"),
         factsFingerprint,
-        cards: core.cards,
         stateDir: routeStateDir,
       });
       if (!persisted.ok) {
-        emit(persisted, 1);
+        const usage = [
+          "incomplete-route-facts",
+          "invalid-diff-base",
+          "plan-set-requires-formal-task-id",
+        ];
+        emit(
+          { ...persisted, taskRoutePersisted: false },
+          usage.includes(persisted.error) ? 2 : 1,
+        );
       }
       emit(
         {
-          ...receipt,
+          ...receipt(persisted.verdict!),
+          repair: persisted.repair,
+          repairRecorded: persisted.repairRecorded,
+          health: persisted.health,
           behaviors,
           taskId: routeTaskId,
           taskRoutePersisted: true,
@@ -765,7 +807,9 @@ switch (cmd) {
         0,
       );
     }
-    emit({ ...receipt, taskRoutePersisted: false }, 0);
+    const res = evaluateRouteStrict(input);
+    if (!res.ok) emit({ ...res, taskRoutePersisted: false }, 2);
+    emit({ ...receipt(res), taskRoutePersisted: false }, 0);
   }
   case "candidate": {
     assertMaxPositional(positional, 2);
@@ -1405,6 +1449,12 @@ switch (cmd) {
           "summary",
           "blocker",
           "owner",
+          "event",
+          "target",
+          "affected-version",
+          "task",
+          "sample",
+          "coverage",
         ]),
       );
       const hCwd = reqNonEmpty("cwd") ?? process.cwd();
@@ -1429,6 +1479,12 @@ switch (cmd) {
           summary,
           isBlocker: reqBool("blocker"),
           owner: reqNonEmpty("owner"),
+          eventId: reqNonEmpty("event"),
+          target: reqNonEmpty("target"),
+          affectedVersion: reqNonEmpty("affected-version"),
+          taskId: reqNonEmpty("task"),
+          sample: reqNonEmpty("sample"),
+          coverage: reqNonEmpty("coverage"),
           stateDir: hState,
         }),
       );
@@ -1443,6 +1499,14 @@ switch (cmd) {
           "kind",
           "ref",
           "manual-step",
+          "measure",
+          "expect-revision",
+          "target",
+          "owner",
+          "review-at",
+          "task",
+          "state",
+          "proof",
           "cycle",
         ]),
       );
@@ -1476,6 +1540,10 @@ switch (cmd) {
           2,
         );
       }
+      const expected = reqNonEmpty("expect-revision");
+      if (expected !== undefined && !/^(0|[1-9]\d*)$/.test(expected))
+        emit({ ok: false, error: "invalid-expected-revision" }, 2);
+      const proof = reqNonEmpty("proof");
       emit(
         registerHealthPrevention({
           cwd: hCwd,
@@ -1483,6 +1551,14 @@ switch (cmd) {
           kind: kindRaw,
           ref,
           manualStep,
+          measureId: reqNonEmpty("measure"),
+          expectRevision: expected === undefined ? undefined : Number(expected),
+          target: reqNonEmpty("target"),
+          owner: reqNonEmpty("owner"),
+          reviewAt: reqNonEmpty("review-at"),
+          taskId: reqNonEmpty("task"),
+          state: reqNonEmpty("state"),
+          proof: proof === undefined ? undefined : parseUniqueJson(proof),
           cycleId: reqNonEmpty("cycle"),
           stateDir: hState,
         }),

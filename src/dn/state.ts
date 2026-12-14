@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { migrateHealth } from "./health-schema.ts";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -136,7 +137,12 @@ export function registerLedger(
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
+
+// v8 only adds repair history and migrates health. The delivery tables are unchanged.
+export function readableTaskSchema(version?: number) {
+  return version === 7 || version === CURRENT_SCHEMA_VERSION;
+}
 function backup(dbPath: string, version: number) {
   const dest = dbPath + ".v" + version + ".bak";
   const temp = dest + "." + randomUUID();
@@ -170,17 +176,20 @@ function migrateBudget(db: Database) {
   const oldTable = db.query(
     "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",
   );
-  if (oldTable.get("budgets"))
-    db.exec(`
-      INSERT INTO budget_balances SELECT task_id, cap, spent, authorized, updated_at FROM budgets;
-      DROP TABLE budgets;
-    `);
-  if (oldTable.get("budget_causes"))
-    db.exec(`
-      INSERT INTO budget_reservations(task_id, cause, op_id, status)
-        SELECT task_id, cause, op_id, status FROM budget_causes;
-      DROP TABLE budget_causes;
-    `);
+  // A failed copy must abort the transaction before any DROP is attempted.
+  if (oldTable.get("budgets")) {
+    db.query(
+      "INSERT INTO budget_balances SELECT task_id, cap, spent, authorized, updated_at FROM budgets",
+    ).run();
+    db.exec("DROP TABLE budgets");
+  }
+  if (oldTable.get("budget_causes")) {
+    db.query(
+      `INSERT INTO budget_reservations(task_id, cause, op_id, status)
+      SELECT task_id, cause, op_id, status FROM budget_causes`,
+    ).run();
+    db.exec("DROP TABLE budget_causes");
+  }
   for (const table of ["budget_events", "budget_grants"]) {
     if (
       !db
@@ -372,42 +381,16 @@ export function openStateDb(
       created_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS health_cycles (
-      id TEXT PRIMARY KEY,
-      owner TEXT,
-      status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
-      created_at TEXT NOT NULL,
-      closed_at TEXT
+    CREATE TABLE IF NOT EXISTS repair_attempts (
+      seq INTEGER PRIMARY KEY, task_id TEXT NOT NULL REFERENCES task_routes(task_id),
+      behavior TEXT NOT NULL, hypothesis TEXT NOT NULL, attempt TEXT NOT NULL,
+      candidate TEXT NOT NULL, result TEXT NOT NULL
+        CHECK(result IN ('failed','recovered','environment','inconclusive')),
+      UNIQUE(task_id,attempt)
     );
-
-    CREATE TABLE IF NOT EXISTS health_findings (
-      id TEXT PRIMARY KEY,
-      cycle_id TEXT NOT NULL,
-      issue_class TEXT NOT NULL,
-      summary TEXT NOT NULL,
-      is_blocker INTEGER NOT NULL CHECK (is_blocker IN (0, 1)),
-      resolved INTEGER NOT NULL CHECK (resolved IN (0, 1)),
-      resolve_evidence TEXT,
-      owner TEXT,
-      created_at TEXT NOT NULL,
-      resolved_at TEXT
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_health_findings_cycle
-      ON health_findings (cycle_id);
-
-    CREATE INDEX IF NOT EXISTS idx_health_findings_class
-      ON health_findings (issue_class);
-
-    CREATE TABLE IF NOT EXISTS health_preventions (
-      issue_class TEXT PRIMARY KEY,
-      kind TEXT NOT NULL CHECK (kind IN ('auto-ticket', 'non-automatable')),
-      ref TEXT NOT NULL,
-      manual_step TEXT,
-      cycle_id TEXT,
-      updated_at TEXT NOT NULL
-    );
+    CREATE INDEX IF NOT EXISTS idx_repair_attempts_task ON repair_attempts(task_id,seq);
   `);
+      migrateHealth(db);
       migrateBudget(db);
       const candidateCols = new Set(
         (

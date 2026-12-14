@@ -10,10 +10,12 @@ import {
   type Route,
 } from "./delivery.ts";
 import { mergeTreeFor } from "./gates.ts";
+import { healthTaskSummary } from "./health-measures.ts";
 import type { HandoffState } from "./handoff.ts";
 import { readPlanSet } from "./plan.ts";
+import { repairHistory, summarizeRepairs } from "./repair.ts";
 import { registeredCards, specialistCards } from "./route.ts";
-import { CURRENT_SCHEMA_VERSION, registeredProject } from "./state.ts";
+import { readableTaskSchema, registeredProject } from "./state.ts";
 import { sourceRef } from "./tasks.ts";
 
 export interface ViewInput {
@@ -118,7 +120,7 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
   const { cwd, taskId, head, report } = input;
   const version = db?.query("PRAGMA user_version").get() as
     { user_version: number } | undefined;
-  const readable = db && version?.user_version === CURRENT_SCHEMA_VERSION;
+  const readable = db && readableTaskSchema(version?.user_version);
   const route = readable
     ? (db
         .query("SELECT * FROM task_routes WHERE task_id=?")
@@ -323,13 +325,26 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
     )
   )
     activeCards.push(...specialistCards(registered ?? []));
+  const health =
+    route && scope && db ? healthTaskSummary(db, taskId) : undefined;
+  const repair =
+    route && scope && db && version?.user_version === 8
+      ? summarizeRepairs(repairHistory(db, taskId))
+      : undefined;
   return {
     ...instruction,
+    ...(health &&
+    (health.history === "unknown" ||
+      health.pending.length ||
+      health.findings.length)
+      ? { health }
+      : {}),
     cards: registered,
     ...(route &&
       !registered && { cardSource: "original-route-receipt-required" }),
     currentCards: [...new Set(activeCards)],
     ...(behaviors && { behaviors }),
+    ...(repair && { repair }),
     projectId,
     taskId,
     taskRoutePersisted: readable ? !!route : null,

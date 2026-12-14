@@ -8,7 +8,7 @@ import {
   findDisqualifyingHandoff,
   loadDisqualificationsForReviewer,
 } from "./review.ts";
-import { CURRENT_SCHEMA_VERSION, resolveStateDir } from "./state.ts";
+import { readableTaskSchema, resolveStateDir } from "./state.ts";
 import {
   activeTasks,
   isContributor,
@@ -168,7 +168,7 @@ function decide(
   const version = (
     db.query("PRAGMA user_version").get() as { user_version: number }
   ).user_version;
-  if (version !== CURRENT_SCHEMA_VERSION) {
+  if (!readableTaskSchema(version)) {
     missing.push(
       "ledger-migration-required: open the original ledger with dn candidate pin before delivery",
     );

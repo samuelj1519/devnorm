@@ -1,0 +1,304 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gitOrThrow } from "../src/shared/git.ts";
+import { sha256Bytes } from "../src/shared/hash.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+});
+
+function project() {
+  const root = mkdtempSync(join(tmpdir(), "dn-repair-"));
+  roots.push(root);
+  const cwd = join(root, "repo");
+  mkdirSync(cwd);
+  const env = {
+    ...process.env,
+    HOME: root,
+    GIT_ALLOW_PROTOCOL: "file",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    DEVNORM_STATE_DIR: join(root, "state"),
+  };
+  const git = (...args: string[]) => gitOrThrow(args, { cwd, env });
+  git("init", "-qb", "main");
+  git("config", "user.name", "Dev");
+  git("config", "user.email", "a@example.invalid");
+  git("commit", "--allow-empty", "-qm", "base");
+  git("switch", "-qc", "topic");
+  writeFileSync(join(cwd, "plan.md"), "restore totals");
+  const dn = [
+    process.execPath,
+    "--no-install",
+    join(import.meta.dir, "../src/dn/cli.ts"),
+  ];
+  function cli(command: string, ...args: string[]) {
+    const p = Bun.spawnSync([...dn, ...command.split(" "), ...args], {
+      cwd,
+      env,
+    });
+    return { ...JSON.parse(p.stdout.toString()), exit: p.exitCode };
+  }
+  const route = (...args: string[]) =>
+    cli("route --task 订单金额不对 --task-id T1 --direct", ...args);
+  const resume = () => cli("handoff --task T1 --brief").resume;
+  const parallel = (attempt: string) =>
+    Bun.spawn(
+      [
+        ...dn,
+        "route",
+        "--task-id",
+        "T1",
+        "--direct",
+        "--repair",
+        fact(attempt),
+      ],
+      { cwd, env, stdout: "pipe" },
+    );
+  return { cli, route, resume, parallel };
+}
+
+function fact(attempt: string, overrides: Record<string, string> = {}) {
+  return JSON.stringify({
+    taskId: "T1",
+    behavior: "total",
+    hypothesis: "rounding",
+    attempt,
+    candidate: sha256Bytes(attempt),
+    result: "failed",
+    ...overrides,
+  });
+}
+
+test("risk facts select debug independently of wording, without granting write access", () => {
+  const { cli } = project();
+  for (const task of ["订单金额不对", "Totals differ"]) {
+    const classify = (...args: string[]) =>
+      cli("route --direct --task", task, ...args);
+    expect(classify("--area", "debug")).toMatchObject({
+      currentCards: ["debug"],
+      class: "direct",
+      taskRoutePersisted: false,
+    });
+    expect(classify("--regression")).toMatchObject({
+      class: "formal",
+      prior_review: false,
+      currentCards: ["design", "debug"],
+    });
+    expect(classify("--failed-attempts", "2")).toMatchObject({
+      class: "formal",
+      prior_review: true,
+      currentCards: ["design", "debug"],
+    });
+  }
+  const read = cli("route --direct --task 只读订单金额 --regression");
+  expect(read.cards).not.toContain("implement");
+  expect(read.cards).toContain("debug");
+});
+
+test("replay, reruns and unavailable evidence leave one failure until another real repair fails", () => {
+  const { route, resume } = project();
+  const first = route("--repair", fact("a"));
+  expect(first).toMatchObject({
+    exit: 0,
+    class: "direct",
+    repairRecorded: true,
+    repair: {
+      active: [
+        { behavior: "total", hypothesis: "rounding", failedAttempts: 1 },
+      ],
+      escalations: 0,
+    },
+  });
+  expect(route("--repair", fact("a")).repairRecorded).toBe(false);
+  for (const row of [
+    fact("rerun", { candidate: sha256Bytes("a") }),
+    fact("env", { result: "environment" }),
+    fact("unknown", { result: "inconclusive" }),
+  ]) {
+    expect(route("--repair", row)).toMatchObject({
+      class: "direct",
+      routeRevision: first.routeRevision,
+      repair: { active: first.repair.active, escalations: 0 },
+    });
+  }
+  const second = route("--repair", fact("b"));
+  expect(second).toMatchObject({
+    class: "formal",
+    prior_review: true,
+    planSource: "unbound",
+    currentCards: ["design", "debug"],
+    repair: { active: [{ failedAttempts: 2 }], escalations: 1 },
+  });
+  expect(resume()).toMatchObject({
+    action: "revise_plan",
+    repair: second.repair,
+    routeRevision: second.routeRevision,
+  });
+  expect(route()).toMatchObject({
+    class: "formal",
+    prior_review: true,
+    routeRevision: second.routeRevision,
+  });
+});
+
+test("a bad fact, a stale risk downgrade or a failed target registration never writes the repair", () => {
+  const { cli, route, resume } = project();
+  expect(cli("route --direct --repair", fact("a"))).toMatchObject({
+    exit: 2,
+    error: "repair-requires-task-id",
+  });
+  expect(route("--repair", fact("a"), "--diff-base", "missing").error).toBe(
+    "invalid-diff-base",
+  );
+  expect(cli("route --task-id T1 --repair", fact("a")).error).toBe(
+    "incomplete-route-facts",
+  );
+  for (const raw of [
+    "{",
+    fact("a").replace("{", '{"attempt":"other",'),
+    fact("a", { candidate: "HEAD" }),
+    fact("a", { behavior: " " }),
+    fact("a", { hypothesis: "bad\0name" }),
+    fact("a", { result: "unknown" }),
+    fact("a", { taskId: "T2" }),
+    fact("a", { extra: "private" }),
+  ])
+    expect(route("--repair", raw)).toMatchObject({
+      exit: 2,
+      taskRoutePersisted: false,
+    });
+  expect(resume()).toMatchObject({
+    taskRoutePersisted: null,
+    missing: ["missing-ledger"],
+  });
+  const first = route("--repair", fact("a"));
+  expect(route("--repair", fact("a", { result: "environment" }))).toMatchObject(
+    {
+      error: "repair-attempt-conflict",
+      taskRoutePersisted: false,
+    },
+  );
+  expect(
+    route(
+      "--repair",
+      fact("other", { candidate: sha256Bytes("a"), result: "recovered" }),
+    ),
+  ).toMatchObject({
+    error: "repair-candidate-conflict",
+    taskRoutePersisted: false,
+  });
+  expect(route("--repair", fact("b"), "--target-ref", "wrong").error).toBe(
+    "invalid-target-ref",
+  );
+  expect(resume()).toMatchObject({
+    routeRevision: first.routeRevision,
+    repair: first.repair,
+  });
+  expect(cli("route --task-id T1 --core-product").prior_review).toBe(true);
+  expect(route("--repair", fact("c", { hypothesis: "tax" })).error).toBe(
+    "cannot-downgrade-task-route",
+  );
+  expect(resume().repair).toEqual(first.repair);
+});
+
+test("a second failure invalidates prior approval even when the route already required one", () => {
+  const { cli, resume } = project();
+  const register = (raw: string) =>
+    cli(
+      "route --task Totals --core-product --task-id T1 --plan-file plan.md --repair",
+      raw,
+    );
+  const approve = () =>
+    cli(
+      "review prior --task T1 --plan-file plan.md --author A --reviewer D --verdict PASS",
+    );
+  const first = register(fact("a"));
+  const old = approve();
+  expect(old.recorded).toBe(true);
+  expect(resume().action).toBe("implement");
+  const second = register(fact("b"));
+  expect(second.routeRevision).toBeGreaterThan(first.routeRevision);
+  expect(resume()).toMatchObject({
+    action: "prior_review",
+    priorReview: {
+      history: [old.priorReviewId],
+      verdict: "pending",
+      approvals: [],
+    },
+  });
+  expect(approve().recorded).toBe(true);
+  expect(register(fact("a")).routeRevision).toBe(second.routeRevision);
+  expect(resume().priorReview.verdict).toBe("pass");
+  register(fact("ok", { result: "recovered" }));
+  register(fact("c"));
+  register(fact("d"));
+  expect(resume()).toMatchObject({
+    action: "prior_review",
+    repair: { escalations: 2 },
+    priorReview: { verdict: "pending", approvals: [] },
+  });
+});
+
+test("recovery resets only that behavior, and neither renaming nor replay can remove an escalation", () => {
+  const { route, resume } = project();
+  const submit = (attempt: string, overrides?: Record<string, string>) =>
+    route("--repair", fact(attempt, overrides));
+  submit("a");
+  submit("b", { hypothesis: "tax" });
+  expect(submit("c", { behavior: "change" }).class).toBe("direct");
+  expect(
+    submit("ok", { result: "recovered", hypothesis: "tax" }).repair.active,
+  ).toEqual([
+    { behavior: "change", hypothesis: "rounding", failedAttempts: 1 },
+  ]);
+  expect(submit("d").class).toBe("direct");
+  submit("rerun", {
+    candidate: sha256Bytes("ok"),
+    result: "recovered",
+    hypothesis: "tax",
+  });
+  expect(submit("e").class).toBe("formal");
+  expect(submit("f", { result: "recovered" })).toMatchObject({
+    class: "formal",
+    prior_review: true,
+    signals: ["repair-escalation-retained"],
+  });
+  expect(submit("g", { behavior: "renamed" }).prior_review).toBe(true);
+  expect(route("--failed-attempts", "0")).toMatchObject({
+    class: "formal",
+    prior_review: true,
+  });
+  expect(resume()).toMatchObject({
+    action: "revise_plan",
+    repair: {
+      escalations: 1,
+      active: [
+        { behavior: "change", failedAttempts: 1 },
+        { behavior: "renamed", failedAttempts: 1 },
+      ],
+    },
+  });
+});
+
+test("concurrent CLI submissions serialize distinct failures and replay the same attempt once", async () => {
+  const { cli, parallel, resume } = project();
+  expect(cli("route --direct --task-id T1").exit).toBe(0);
+  const batch = ["a", "a", "b"].map(parallel);
+  const results = await Promise.all(
+    batch.map(async (p) => {
+      const row = await new Response(p.stdout).json();
+      expect(await p.exited).toBe(0);
+      return row;
+    }),
+  );
+  expect(results.filter((row) => row.repairRecorded)).toHaveLength(2);
+  expect(resume()).toMatchObject({
+    action: "revise_plan",
+    repair: { escalations: 1, active: [{ failedAttempts: 2 }] },
+  });
+});

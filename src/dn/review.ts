@@ -20,7 +20,20 @@ import {
   resolveGitRepoRoot,
 } from "../shared/git.ts";
 import { sha256Bytes } from "../shared/hash.ts";
+import { healthTaskSummary } from "./health-measures.ts";
 import { readPlanSet } from "./plan.ts";
+import {
+  checkRepair,
+  recordRepair,
+  repairHistory,
+  summarizeRepairs,
+  type Repair,
+} from "./repair.ts";
+import {
+  evaluateRouteStrict,
+  type StrictRouteInput,
+  type RouteVerdict,
+} from "./route.ts";
 import { openStateDb, withImmediateTx } from "./state.ts";
 
 export interface DisqualificationRecord {
@@ -1302,29 +1315,35 @@ export function signReview(opts: {
   }
 }
 
-/**
- * Persist a task's formal routing classification in SQLite with strict monotonic ratchet:
- * upgrades (`direct -> formal`, `0 -> 1`) are allowed; downgrades (`formal -> direct`, `1 -> 0`)
- * are rejected so an agent cannot clear formal/prior-review obligations after routing.
- */
-export function recordTaskRoute(opts: {
-  cwd: string;
-  taskId: string;
+interface Classification {
   tier: "direct" | "formal";
   priorReviewRequired: boolean;
   reviewRequired: boolean;
-  summary?: string | undefined;
-  planSha256?: string | undefined;
-  planSource?: string | undefined;
   requirePlanBinding?: boolean | undefined;
-  targetRef?: string | undefined;
-  remote?: string | undefined;
-  factsFingerprint?: string | undefined;
   cards?: string[];
-  stateDir?: string | undefined;
-}) {
+}
+
+/** Recompute CLI routing in the same transaction as the repair facts and revision. */
+export function recordTaskRoute(
+  opts: {
+    cwd: string;
+    taskId: string;
+    summary?: string | undefined;
+    planSha256?: string | undefined;
+    planSource?: string | undefined;
+    targetRef?: string | undefined;
+    remote?: string | undefined;
+    factsFingerprint?: string | undefined;
+    stateDir?: string | undefined;
+  } & (
+    Classification | { input: StrictRouteInput; repair?: Repair | undefined }
+  ),
+) {
   const taskId = opts.taskId.trim();
   if (!taskId) return { ok: false as const, error: "empty-task-id" };
+  // Invalid route facts must not initialize or migrate a ledger.
+  const initial = "input" in opts ? evaluateRouteStrict(opts.input) : null;
+  if (initial && !initial.ok) return initial;
   const db = openStateDb(opts.cwd, opts.stateDir);
   try {
     return withImmediateTx(db, () => {
@@ -1354,11 +1373,53 @@ export function recordTaskRoute(opts: {
           .get(taskId)
       )
         return { ok: false as const, error: "task-already-landed-use-new-id" };
-      const priorReq = opts.priorReviewRequired ? 1 : 0;
-      const revReq = opts.reviewRequired ? 1 : 0;
+      const rows = existing ? repairHistory(db, taskId) : [];
+      const fact = "input" in opts ? opts.repair : undefined;
+      let pending: Repair | undefined;
+      if (fact) {
+        if (fact.taskId !== taskId)
+          return { ok: false as const, error: "repair-task-mismatch" };
+        const status = checkRepair(rows, fact);
+        if (status === "record") {
+          pending = fact;
+          rows.push(fact);
+        } else if (status !== "replay") {
+          return {
+            ok: false as const,
+            error: status,
+            taskId,
+            attempt: fact.attempt,
+          };
+        }
+      }
+      const repair = summarizeRepairs(rows);
+      let verdict: RouteVerdict | undefined;
+      let route: Classification;
+      if ("input" in opts) {
+        const result =
+          !repair && initial
+            ? initial
+            : evaluateRouteStrict({ ...opts.input, repair });
+        if (!result.ok) return result;
+        if (opts.planSource?.startsWith("set:") && result.class !== "formal")
+          return {
+            ok: false as const,
+            error: "plan-set-requires-formal-task-id",
+          };
+        verdict = result;
+        route = {
+          tier: result.class,
+          priorReviewRequired: result.prior_review,
+          requirePlanBinding: result.prior_review,
+          reviewRequired: result.class === "formal",
+          cards: result.cards,
+        };
+      } else route = opts;
+      const priorReq = route.priorReviewRequired ? 1 : 0;
+      const revReq = route.reviewRequired ? 1 : 0;
       if (existing) {
         if (
-          (existing.tier === "formal" && opts.tier === "direct") ||
+          (existing.tier === "formal" && route.tier === "direct") ||
           (existing.prior_review_required === 1 && priorReq === 0) ||
           (existing.review_required === 1 && revReq === 0)
         ) {
@@ -1376,7 +1437,7 @@ export function recordTaskRoute(opts: {
       const nextPlanSha =
         opts.planSha256?.trim() || existing?.plan_sha256 || null;
       const source =
-        opts.requirePlanBinding && !nextPlanSha
+        route.requirePlanBinding && !nextPlanSha
           ? "unbound"
           : (opts.planSource ??
             (opts.planSha256
@@ -1384,7 +1445,8 @@ export function recordTaskRoute(opts: {
               : (existing?.plan_source ?? "route")));
       const digest = sha256Bytes(
         JSON.stringify({
-          tier: opts.tier,
+          tier: route.tier,
+          ...(repair?.escalations && { escalations: repair.escalations }),
           priorReq,
           revReq,
           summary: nextSummary,
@@ -1393,8 +1455,8 @@ export function recordTaskRoute(opts: {
           facts: opts.factsFingerprint ?? null,
         }),
       ).slice(0, 24);
-      const nextFingerprint = opts.cards
-        ? digest + "|1|" + opts.cards.join(",")
+      const nextFingerprint = route.cards
+        ? digest + "|1|" + route.cards.join(",")
         : digest;
       let nextRevision = 1;
       if (existing) {
@@ -1403,7 +1465,7 @@ export function recordTaskRoute(opts: {
           existing.facts_fingerprint !== null
             ? existing.facts_fingerprint !== digest &&
               existing.facts_fingerprint !== nextFingerprint
-            : existing.tier !== opts.tier ||
+            : existing.tier !== route.tier ||
               existing.prior_review_required !== priorReq ||
               existing.review_required !== revReq ||
               (existing.summary ?? null) !== nextSummary ||
@@ -1411,10 +1473,9 @@ export function recordTaskRoute(opts: {
               (existing.plan_sha256 ?? null) !== nextPlanSha;
         nextRevision = materialChange ? prevRev + 1 : prevRev;
       }
-      // Legacy digest reviews may predate registration. A newly bound set
-      // must never inherit one, even when the reviewer supplied a revision.
+      // A newly bound set or escalation cannot inherit a pre-registration approval.
       if (
-        source.startsWith("set:") &&
+        (source.startsWith("set:") || repair?.escalations) &&
         nextRevision !== existing?.route_revision
       ) {
         const used = db.query(
@@ -1440,7 +1501,7 @@ export function recordTaskRoute(opts: {
            updated_at = excluded.updated_at`,
       ).run(
         taskId,
-        opts.tier,
+        route.tier,
         priorReq,
         revReq,
         nextSummary,
@@ -1453,15 +1514,22 @@ export function recordTaskRoute(opts: {
         source,
         taskId,
       );
-      if (opts.tier === "formal") {
+      if (pending) recordRepair(db, pending);
+      if (route.tier === "formal") {
         attachScope(db, opts.cwd, taskId);
         registerTargets(db, opts.cwd, taskId, opts.targetRef, opts.remote);
       }
+      const health = healthTaskSummary(db, taskId);
       return {
         ok: true as const,
         taskId,
         planSource: source,
-        tier: opts.tier,
+        tier: route.tier,
+        verdict,
+        repair,
+        health:
+          health.findings.length || health.pending.length ? health : undefined,
+        ...(fact && { repairRecorded: !!pending }),
         priorReviewRequired: priorReq === 1,
         reviewRequired: revReq === 1,
         routeRevision: nextRevision,
