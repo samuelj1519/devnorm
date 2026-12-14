@@ -128,6 +128,16 @@ const EXPLICIT_ENGLISH = /\b(english|en)\b|英文|英语/i;
 const READ_ONLY =
   /^(?:只(?:读|解释|查看|阅读)|(?:only )?(?:explain|read|inspect)\b)/i;
 
+export function isReadOnlyTask(summary: string | null) {
+  const text = summary?.trim() ?? "";
+  return (
+    READ_ONLY.test(text) ||
+    /(?:^|[。！？；，,.!?;]|\n)\s*(?:只读|read[- ]only)\s*(?=[。！？；，,.!?;]|$)/i.test(
+      text,
+    )
+  );
+}
+
 function buildVerdict(opts: {
   cwd: string;
   input: StrictRouteInput;
@@ -139,11 +149,12 @@ function buildVerdict(opts: {
   const formal = opts.route === "formal";
   const wants = (id: string, re: RegExp) =>
     areas?.includes(id) || re.test(task);
-  const readOnly = READ_ONLY.test(task.trim());
+  const readOnly = isReadOnlyTask(task);
   const debug =
     opts.input.regression ||
     (opts.input.failedAttempts ?? 0) >= 2 ||
-    !!opts.input.repair ||
+    !!opts.input.repair?.active.length ||
+    !!opts.input.repair?.escalations ||
     wants("debug", DEBUG_KEYWORDS);
   const cards: string[] = [];
   if (opts.needsPriorReview) cards.push("prior-review");

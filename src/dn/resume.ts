@@ -14,7 +14,7 @@ import { healthTaskSummary } from "./health-measures.ts";
 import type { HandoffState } from "./handoff.ts";
 import { readPlanSet } from "./plan.ts";
 import { repairHistory, summarizeRepairs } from "./repair.ts";
-import { registeredCards, specialistCards } from "./route.ts";
+import { isReadOnlyTask, registeredCards, specialistCards } from "./route.ts";
 import { readableTaskSchema, registeredProject } from "./state.ts";
 import { sourceRef } from "./tasks.ts";
 
@@ -241,6 +241,12 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
         "统筹",
         "在原项目和任务分支核对登记修订。",
       );
+    if (isReadOnlyTask(route.summary))
+      return step(
+        "read_only",
+        "执行者",
+        "仅按原请求只读调查。需要变更时先核实授权，再按实际范围重新分级。",
+      );
     if (planStatus === "changed" || planStatus === "unbound")
       return hasReceipt
         ? step("new_task", "统筹", "新方案另立关联任务，保留原任务未结义务。")
@@ -301,6 +307,7 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
     query_operation: ["incident"],
     restore_ledger: ["incident"],
     verify_registration: ["design"],
+    read_only: route?.tier === "formal" ? ["design"] : [],
     revise_plan: ["design"],
     new_task: ["design"],
     verify_plan: ["design", "prior-review"],
@@ -320,6 +327,7 @@ export function taskView(input: ViewInput, state: HandoffState, db?: Database) {
   const registered = registeredCards(route?.facts_fingerprint);
   const activeCards = cards[instruction.action];
   if (
+    instruction.action === "read_only" ||
     activeCards.some((id) =>
       ["design", "implement", "debug", "review"].includes(id),
     )

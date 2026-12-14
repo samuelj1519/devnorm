@@ -302,3 +302,108 @@ test("concurrent CLI submissions serialize distinct failures and replay the same
     repair: { escalations: 1, active: [{ failedAttempts: 2 }] },
   });
 });
+
+test("a read-only task stays read-only across handoff and an omitted summary until the scope changes", () => {
+  const { cli, resume } = project();
+  const route = (...args: string[]) =>
+    cli("route --task-id T1 --direct --regression", ...args);
+  const first = route("--task", "只读订单金额");
+  expect(first.cards).not.toContain("implement");
+  expect(resume()).toMatchObject({
+    action: "read_only",
+    currentCards: ["design", "debug"],
+  });
+  const retry = route("--repair", fact("env", { result: "environment" }));
+  expect(retry.cards).toEqual(first.cards);
+  expect(retry.routeRevision).toBe(first.routeRevision);
+  expect(resume()).toMatchObject({
+    action: "read_only",
+    summary: "只读订单金额",
+  });
+  expect(route("--task", "调整订单金额").routeRevision).toBeGreaterThan(
+    first.routeRevision,
+  );
+  expect(resume().action).toBe("implement");
+  expect(route("--task", "Inspect totals").cards).not.toContain("implement");
+  expect(cli("budget init --task T1 --cap 2 --authorized").exit).toBe(0);
+  expect(cli("budget reserve --task T1 --cause write --op op-1").reserved).toBe(
+    true,
+  );
+  expect(resume()).toMatchObject({
+    action: "query_operation",
+    currentCards: ["incident"],
+    instruction: expect.stringContaining("op-1"),
+  });
+}, 15000);
+
+test("an unavailable check retains the approved scope and omitted specialists, explicit changes need review", () => {
+  const { cli, resume } = project();
+  const route = (...args: string[]) =>
+    cli("route --core-product --task-id T1", ...args);
+  const first = route(
+    "--task",
+    "恢复订单结算",
+    "--area",
+    "debug,ui",
+    "--language",
+    "zh",
+    "--plan-file",
+    "plan.md",
+  );
+  expect(first.currentCards).toEqual([
+    "design",
+    "debug",
+    "ui",
+    "incident",
+    "writing-zh",
+  ]);
+  expect(
+    cli(
+      "review prior --task T1 --plan-file plan.md --author A --reviewer D --verdict PASS",
+    ).recorded,
+  ).toBe(true);
+  const env = route("--repair", fact("env", { result: "environment" }));
+  expect(env.cards).toEqual(first.cards);
+  expect(env.routeRevision).toBe(first.routeRevision);
+  expect(resume()).toMatchObject({
+    action: "implement",
+    priorReview: { verdict: "pass" },
+    currentCards: ["implement", "debug", "ui", "incident", "writing-zh"],
+  });
+  const changed = route("--area", "tdd", "--language", "en");
+  expect(changed.currentCards).toEqual(["design", "tdd", "incident"]);
+  expect(changed.routeRevision).toBeGreaterThan(first.routeRevision);
+  expect(resume()).toMatchObject({
+    action: "prior_review",
+    priorReview: { verdict: "pending" },
+  });
+}, 15000);
+
+test("an inconclusive result alone does not change the registered cards or infer a language", () => {
+  const { cli } = project();
+  const route = (...args: string[]) =>
+    cli("route --core-product --task-id T1", ...args);
+  const first = route("--task", "中文文案", "--language", "en");
+  const retry = route("--repair", fact("unknown", { result: "inconclusive" }));
+  expect(retry.cards).toEqual(first.cards);
+  expect(retry.routeRevision).toBe(first.routeRevision);
+});
+
+test("standalone read-only clauses survive reordering without matching a read-only field name", () => {
+  const { cli, resume } = project();
+  for (const summary of [
+    "只读调查核心订单重复释放库存的故障",
+    "请调查订单故障，表现为反复释放库存。只读。",
+    "Investigate the order. Read-only.",
+  ]) {
+    const routed = cli(
+      "route --core-product --task-id T1 --area debug --task",
+      summary,
+    );
+    expect(routed.cards).not.toContain("implement");
+    expect(resume().action).toBe("read_only");
+  }
+  expect(
+    cli("route --core-product --task-id T1 --task", "修复订单只读字段").cards,
+  ).toContain("implement");
+});

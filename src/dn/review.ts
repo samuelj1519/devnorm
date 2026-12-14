@@ -31,6 +31,8 @@ import {
 } from "./repair.ts";
 import {
   evaluateRouteStrict,
+  registeredCards,
+  specialistCards,
   type StrictRouteInput,
   type RouteVerdict,
 } from "./route.ts";
@@ -1393,13 +1395,23 @@ export function recordTaskRoute(
         }
       }
       const repair = summarizeRepairs(rows);
+      const nextSummary = opts.summary?.trim() || existing?.summary || null;
       let verdict: RouteVerdict | undefined;
       let route: Classification;
       if ("input" in opts) {
+        const previous =
+          existing?.summary === nextSummary
+            ? registeredCards(existing.facts_fingerprint)
+            : null;
+        const input = { ...opts.input, task: nextSummary ?? "", repair };
+        if (previous) {
+          input.areas ??= specialistCards(previous);
+          input.language ??= previous.includes("writing-zh") ? "zh" : "en";
+        }
         const result =
-          !repair && initial
+          !existing && !repair && initial
             ? initial
-            : evaluateRouteStrict({ ...opts.input, repair });
+            : evaluateRouteStrict(input);
         if (!result.ok) return result;
         if (opts.planSource?.startsWith("set:") && result.class !== "formal")
           return {
@@ -1433,7 +1445,6 @@ export function recordTaskRoute(
           };
         }
       }
-      const nextSummary = opts.summary?.trim() || existing?.summary || null;
       const nextPlanSha =
         opts.planSha256?.trim() || existing?.plan_sha256 || null;
       const source =
