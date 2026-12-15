@@ -276,6 +276,8 @@ export function selectAffectedTests(rootDir: string, base: string): string[] {
         tests.add("./tests/release-intent.test.ts");
       tests.add("./tests/eval-kit.test.ts");
     }
+    if (f.startsWith("scripts/eval/") || f === "evals/decisions.json")
+      tests.add("./tests/eval-decisions.test.ts");
     if (f.startsWith("scripts/eval/")) {
       tests.add("./tests/eval-cost.test.ts");
       tests.add("./tests/context-pilot.test.ts");

@@ -6,7 +6,7 @@ import { z } from "zod";
 const id = z.string().regex(/\S/);
 const count = z.int().nonnegative().nullish();
 const ms = z.number().nonnegative().nullish();
-const observation = z.strictObject({
+export const observation = z.strictObject({
   group: id,
   task: id,
   instance: id,

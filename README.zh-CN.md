@@ -86,6 +86,7 @@ dn audit --probe
 | 使用固定工具链重新证明并审计 Lean 规格 | `bun run spec:build` |
 | 使用 Java 与固定摘要的 jar 检查 TLA+ 协议和变异 | `bun run spec:protocols` |
 | 检查场景路由、卡片和规则覆盖、文本估算变化 | `bun run eval:kit` |
+| 核对独立判分记录并计算[题对全对率](verification/reviews/goal-continuity.md) | `bun --no-install scripts/eval/decisions.ts score attempts.json A B` |
 | 查看当前构建大小、摘要与预算估算 | `bun run build --dirty` |
 | 按改动范围快检 | `bun run verify:quick` |
 | 合入或发布前验证准确组合 | `bun run verify --guard-base "$BASE_SHA" --version "$VERSION"` |

@@ -86,6 +86,7 @@ Prepare locked dependencies with `bun install --frozen-lockfile`. See [CONTRIBUT
 | Rebuild and audit Lean proofs with the pinned toolchain | `bun run spec:build` |
 | Check affected TLA+ protocols and mutations with Java and the pinned jar | `bun run spec:protocols` |
 | Measure card routing, reachability and estimated text growth | `bun run eval:kit` |
+| [Score paired decisions](verification/reviews/goal-continuity.md) from independently reviewed attempts | `bun --no-install scripts/eval/decisions.ts score attempts.json A B` |
 | Inspect current build size, digest and estimates | `bun run build --dirty` |
 | Run affected checks | `bun run verify:quick` |
 | Verify the exact combination before integration or release | `bun run verify --guard-base "$BASE_SHA" --version "$VERSION"` |
