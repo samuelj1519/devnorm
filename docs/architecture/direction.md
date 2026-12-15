@@ -37,4 +37,4 @@ DevNorm 要让人能放心地把更多工程判断交给 Agent。衡量进步，
 
 每轮迭代都应问一句，**如果不加这条规则，或者撤掉现有提示，哪种真实结果会变差？** 用原任务和对照证据回答。一次成功无法证明普遍掌握，沿用多年也无法证明仍有价值。即使未来模型能自主改进方法，也沿用这个原则。
 
-本页是维护方向。日常工作仍按[现行标准](../../standard/README.md)执行。实验、审批和恢复方法见[当前迭代方案](defect-prevention-and-feedback.md)。
+日常工作按[现行标准](../../standard/README.md)执行。上一轮的实验、审批和恢复方法见[缺陷治理与反馈方案](defect-prevention-and-feedback.md)。下一轮拟验证[多轮协作中的目标、决策与独立评审](goal-continuity-and-review.md)。
