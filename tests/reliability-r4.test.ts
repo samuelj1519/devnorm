@@ -99,6 +99,7 @@ function createReleaseSourceFixture(srcRepo: string) {
     "templates",
     "delivery",
     "vendor",
+    "evals",
     "src",
     "scripts",
   ]) {

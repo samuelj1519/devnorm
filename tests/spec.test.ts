@@ -83,6 +83,7 @@ describe("Lean 4 SSOT spec & checkStandard", () => {
         "templates",
         "verification",
         "docs",
+        "src",
         "scripts/eval",
         "vendor",
       ]) {
