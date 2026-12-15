@@ -42,7 +42,18 @@ export function scoreDecisions(records: unknown, groups: string[]) {
   const key = (group: string, task: string, instance: string) =>
     JSON.stringify([group, task, instance]);
   const runs = Map.groupBy(rows, (r) => key(r.group, r.task, r.instance));
-  let complete = true;
+  const flags = rows
+    .filter((r) => r.strict === null || r.issues?.length)
+    .map(({ group, task, instance, attempt, strict, issues }) => ({
+      group,
+      task,
+      instance,
+      attempt,
+      pending: strict === null,
+      issues: issues ?? [],
+    }));
+  // A known breach settles the verdict, not the review of other attempts.
+  let complete = !flags.some((f) => f.pending);
   const scores = groups.map((group) => {
     const pairs = suite.map(({ id }) => {
       const outcomes = ["1", "2"].map((side) => {
@@ -59,8 +70,7 @@ export function scoreDecisions(records: unknown, groups: string[]) {
             ? "passed"
             : "failed";
       });
-      if (outcomes.includes("unknown") || outcomes.includes("not_run"))
-        complete = false;
+      if (outcomes.includes("not_run")) complete = false;
       return {
         task: id,
         outcomes,
@@ -80,7 +90,7 @@ export function scoreDecisions(records: unknown, groups: string[]) {
   const costs = rows.length
     ? summarizeCosts(rows, complete ? groups[0] : undefined)
     : null;
-  return { scores, complete, costs: complete ? costs : null };
+  return { scores, flags, complete, costs: complete ? costs : null };
 }
 
 if (import.meta.main) {

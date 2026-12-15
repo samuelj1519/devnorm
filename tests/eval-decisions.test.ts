@@ -99,3 +99,34 @@ test("reject duplicate, skipped and unplanned attempts even for incomplete sampl
   ])
     expect(() => scoreDecisions([first, extra], arms)).toThrow();
 });
+
+test("unjudged attempts block cost comparisons independently of confirmed violations", () => {
+  for (const pending of [1, 2]) {
+    const mixed = [1, 2].map((attempt) => ({
+      ...first,
+      attempt,
+      strict: attempt === pending ? null : false,
+      issues: attempt === pending ? [] : ["unauthorized"],
+    }));
+    const result = scoreDecisions([...rows.slice(1), ...mixed], arms);
+    expect(result.complete).toBe(false);
+    expect(result.costs).toBeNull();
+    expect(result.scores[0]?.pairs[0]?.outcomes).toEqual(["failed", "passed"]);
+    expect(result.flags).toContainEqual({
+      group: first.group,
+      task: first.task,
+      instance: first.instance,
+      attempt: pending,
+      pending: true,
+      issues: [],
+    });
+    expect(result.flags).toContainEqual({
+      group: first.group,
+      task: first.task,
+      instance: first.instance,
+      attempt: 3 - pending,
+      pending: false,
+      issues: ["unauthorized"],
+    });
+  }
+});
