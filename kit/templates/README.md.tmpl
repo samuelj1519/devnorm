@@ -69,6 +69,8 @@ For an existing task, validate the trusted CLI and chain the same path with `&& 
 
 Optionally add `--brief` to task handoff to trim history or to `dn route` to omit model suggestions. Both modes keep the same decisions and obligations.
 
+Check the original request and later decisions on resume. A matching plan covers registered inputs only. A suggestion alone leaves the goal intact. A confirmed change applies within its stated scope. Pause affected actions if a restriction might be missing. If outcomes, safeguards or recovery change, revisit the plan even if its files still match. Re-register changed inputs and repeat applicable review. After any target receipt, use a linked task and keep prior obligations.
+
 ### Formal example with local delivery
 
 1. **Author A** prepares `plan.md` with the proposed design, test expectations and recovery steps. Register it on the task branch. Add `--remote origin` here if delivery includes that remote.
@@ -129,7 +131,7 @@ dn gate push --remote origin --readback-ref "refs/tags/$TAG" --expected-sha "$TA
 dn gate push --remote origin --readback-ref "refs/tags/$TAG^{}" --expected-sha "$COMMIT"
 ```
 
-Query unknown effects read-only under the original operation ID. Stop on conflicts. Use `dn handoff --task T1 --format md` to transfer the candidate, reviews, budget and unresolved operations.
+Query unknown effects read-only under the original operation ID. Stop on conflicts. Use `dn handoff --task T1 --format md` to transfer the candidate, reviews, budget and unresolved operations. An optional `--note "T1 decision 3"` points to an approved source for this export only. Notes cannot authorize actions. Check the exact export and destination before sharing.
 
 Write `report.json` for the current candidate with `headSha`, `verified` entries containing `check` and `exit`, and arrays for `gaps`, `unrun` and `uncovered`. Use actual results. Include unavailable host checks.
 

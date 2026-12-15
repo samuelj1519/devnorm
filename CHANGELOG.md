@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0 (2026-12-15)
+
+- Revisit the user’s priority and latest constraints when resuming work. A matching plan covers only registered inputs. Use the existing handoff note for an approved reference.
+- Challenge alternatives during independent review and limit expansion to verified assumptions. Report overall outcomes, assisted cases and remaining gaps separately.
+- No new mandatory step, dependency, CLI operation or ledger migration from 2.2.0. Maintainer evaluation cases stay out of the Kit.
+
 ## 2.2.0 (2026-12-14)
 
 - Choose a repair against real impact, support horizon and authority. Route confirmed regressions and repeated failed repairs to the debug card. Optionally record distinct attempts with `dn route --repair`.
