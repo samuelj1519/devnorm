@@ -12,8 +12,8 @@
   "allowFile": "verification/test-guard-allow.json",
   "targetBranches": ["main"],
   "releaseReview": {
-    "version": "2.3.0",
-    "tasks": ["DN230"]
+    "version": "2.4.0",
+    "tasks": ["DN240"]
   },
   "hooksInstalled": false
 }

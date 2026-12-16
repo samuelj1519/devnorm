@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0 (2026-12-16)
+
+- Use `dn gate commit` once before a normal commit. Check `ok=true`, `guard.verdict=pass` and `checkStatus=passed`. The guard now reports discovery gaps and approval evidence. A blocked guard stops before project commands run.
+- Keep standalone `dn guard tests` for diagnosis, explicit allowances and range checks. Git hooks still recheck at write time. Older Kits still require both explicit steps.
+- Separate static adoption checks from authorized probes, scope history recovery to permitted records and distinguish health queries from commands and cycle changes. The ledger format remains v8. Upgrade the skill and CLI together.
+
 ## 2.3.0 (2026-12-15)
 
 - Revisit the user’s priority and latest constraints when resuming work. A matching plan covers only registered inputs. Use the existing handoff note for an approved reference.
