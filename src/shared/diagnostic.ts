@@ -54,7 +54,7 @@ export function runCheckedStep(
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
   });
-  const exit = result.status ?? 1;
+  const exit = result.error ? 1 : (result.status ?? 1);
   if (exit === 0) return { exit, detail: "" };
   const header = [step, "exit=" + exit, result.signal, result.error?.message]
     .filter(Boolean)
@@ -77,5 +77,12 @@ export function runCheckedStep(
   } catch (e) {
     location = "log unavailable: " + String(e);
   }
-  return { exit, detail: location + "\n" + render(1900) };
+  const detail = location + "\n" + render(1900);
+  if (!result.error && !result.signal) return { exit, detail };
+  const started = result.pid > 0 || result.signal;
+  return {
+    exit,
+    detail,
+    status: started ? ("interrupted" as const) : ("not_run" as const),
+  };
 }

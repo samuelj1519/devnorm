@@ -175,13 +175,15 @@ function guardFailures(
   ];
 }
 
-function runCmdInDir(
-  cmd: string[],
-  cwd: string,
-): { exit: number; stderr: string } {
+function runCmdInDir(cmd: string[], cwd: string) {
   const { DEVNORM_TRUSTED_FULL_SHA256: _, ...env } = process.env;
-  const { exit, detail } = runCheckedStep("isolated " + cmd[0], cmd, cwd, env);
-  return { exit, stderr: detail };
+  const { exit, detail, status } = runCheckedStep(
+    "isolated " + cmd[0],
+    cmd,
+    cwd,
+    env,
+  );
+  return { exit, stderr: detail, status };
 }
 
 /**
@@ -229,6 +231,34 @@ export function materializeTreeIsolated(
   }
 }
 
+function commitGuardReceipt(report: ReturnType<typeof runGitTestGuard>) {
+  const {
+    discovery,
+    pending,
+    violations,
+    exceptionChecks,
+    externalApprovalSources,
+    ...summary
+  } = report;
+  const { unguarded, runnerConfigs } = discovery;
+  // Keep evidence identities without publishing the locations of external files.
+  return {
+    ...summary,
+    ...(pending.length && { pending }),
+    ...(violations.length && { violations }),
+    ...(unguarded.length || runnerConfigs.length
+      ? { discovery: { unguarded, runnerConfigs } }
+      : {}),
+    exceptionChecks: exceptionChecks?.map(({ reviewRef, ...check }) => ({
+      ...check,
+      ...(reviewRef && { reviewRef: { sha256: reviewRef.sha256 } }),
+    })),
+    externalApprovalSources: externalApprovalSources?.map(
+      ({ kind, sha256 }) => ({ kind, sha256 }),
+    ),
+  };
+}
+
 /**
  * `dn gate commit`: checks exact staged tree (`git write-tree`) using test-guard + project
  * read-only `commitCmd` (falling back to `quickCmd`) in an isolated directory materialized
@@ -252,12 +282,20 @@ export function gateCommit(opts: {
     ...(!policy ? (cfg?.targetBranches ?? []) : []),
   ]);
   const stagedTree = getStagedTree(opts.cwd);
-  const guard = runGitTestGuard({
-    cwd: opts.cwd,
-    mode: "staged",
-    allowFile: policy?.allowFile,
-  });
-  const fail = guardFailures(guard, true);
+  const fail: string[] = [];
+  let guard: ReturnType<typeof commitGuardReceipt> | { verdict: "error" };
+  try {
+    const report = runGitTestGuard({
+      cwd: opts.cwd,
+      mode: "staged",
+      allowFile: policy?.allowFile,
+    });
+    guard = commitGuardReceipt(report);
+    fail.push(...guardFailures(report, true));
+  } catch (e) {
+    guard = { verdict: "error" };
+    fail.push("test-guard: " + String(e));
+  }
   const uncovered: string[] = [];
 
   const branchRes = git(["symbolic-ref", "--short", "HEAD"], { cwd: opts.cwd });
@@ -268,16 +306,6 @@ export function gateCommit(opts: {
   let activeCmd: string[] | undefined;
   let activeLabel: "fullCmd" | "commitCmd" | "quickCmd" | null = null;
   if (isTargetBranch) {
-    if (head) {
-      const evidence = evaluateDelivery({
-        cwd: repoRoot,
-        candidateHeadSha: head,
-        candidateTree: stagedTree,
-        baseSha: head,
-        stateDir: opts.stateDir,
-      });
-      fail.push(...evidence.failures, ...evidence.missing);
-    }
     activeCmd = headCfg?.fullCmd ?? indexCfg?.fullCmd ?? cfg?.fullCmd;
     if (!headCfg && !indexCfg)
       fail.push(
@@ -309,32 +337,52 @@ export function gateCommit(opts: {
 
   let quickExit: number | null = null;
   let fixHint: string | null = null;
-  if (!activeCmd) {
-    if (!isTargetBranch) {
-      uncovered.push(
-        cfg
-          ? "commitCmd/quickCmd (not configured in .devnorm/config.json)"
-          : "commitCmd/quickCmd (missing .devnorm/config.json)",
-      );
+  let checkStatus: "not_run" | "passed" | "failed" | "interrupted" = "not_run";
+  if (!activeCmd && !isTargetBranch) {
+    uncovered.push(
+      cfg
+        ? "commitCmd/quickCmd (not configured in .devnorm/config.json)"
+        : "commitCmd/quickCmd (missing .devnorm/config.json)",
+    );
+  }
+  let stage = "delivery";
+  try {
+    if (isTargetBranch && head) {
+      const evidence = evaluateDelivery({
+        cwd: repoRoot,
+        candidateHeadSha: head,
+        candidateTree: stagedTree,
+        baseSha: head,
+        stateDir: opts.stateDir,
+      });
+      fail.push(...evidence.failures, ...evidence.missing);
     }
-  } else {
-    // Reject unstaged OR untracked drift if running directly; prefer isolated materialized staged tree
-    const isoDir = materializeTreeIsolated(opts.cwd, stagedTree);
-    try {
-      const r = runCmdInDir(activeCmd, isoDir);
-      quickExit = r.exit;
-      if (r.exit !== 0) {
-        fail.push(`${activeLabel} exit=${r.exit}: ${r.stderr}`);
-        if (cfg?.fixCmd) fixHint = cfg.fixCmd.join(" ");
+    // Review gaps do not suppress independent checks. Guard blocks must stop before launch.
+    if (activeCmd && guard.verdict === "pass") {
+      stage = "materialize";
+      const isoDir = materializeTreeIsolated(opts.cwd, stagedTree);
+      try {
+        stage = "check";
+        const r = runCmdInDir(activeCmd, isoDir);
+        checkStatus = r.status ?? (r.exit === 0 ? "passed" : "failed");
+        quickExit = r.status === "not_run" ? null : r.exit;
+        if (r.exit !== 0) {
+          fail.push(`${activeLabel} exit=${r.exit}: ${r.stderr}`);
+          if (cfg?.fixCmd) fixHint = cfg.fixCmd.join(" ");
+        }
+        stage = "cleanup";
+      } finally {
+        rmSync(isoDir, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(isoDir, { recursive: true, force: true });
     }
+  } catch (e) {
+    fail.push(`${stage}: ${String(e)}`);
   }
 
   return {
     ok: fail.length === 0,
     gate: "commit",
+    guard,
     branch,
     isTargetBranch,
     policy: {
@@ -344,6 +392,7 @@ export function gateCommit(opts: {
     },
     stagedTree,
     checkKind: activeLabel,
+    checkStatus,
     quickExit,
     fixHint,
     fail,

@@ -1153,7 +1153,21 @@ switch (cmd) {
     assertMaxPositional(positional, 2);
     if (sub === "commit") {
       assertAllowedFlags(flags, new Set(["cwd", "target", "state-dir"]));
-      emit(gateCommit({ cwd, stateDir, target: optBoolFlag(flags, "target") }));
+      const target = optBoolFlag(flags, "target");
+      let result;
+      try {
+        result = gateCommit({ cwd, stateDir, target });
+      } catch (e) {
+        emit({
+          ok: false,
+          gate: "commit",
+          error: e instanceof Error ? e.message : String(e),
+          guard: { verdict: "not_run" },
+          checkStatus: "not_run",
+          quickExit: null,
+        });
+      }
+      emit(result);
     }
     if (sub === "integrate") {
       assertAllowedFlags(

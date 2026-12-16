@@ -912,3 +912,109 @@ test("an entry-only edit selects the compiled Kit task continuity regression", (
     "./tests/reliability-r5.test.ts",
   );
 });
+
+test("commit checks expose discovery and never run the project on pending or failed guard", () => {
+  const { ctx, root, git, put, save } = repo();
+  const marker = join(root, "launched");
+  const original = 'test("tax",()=>expect(tax).toBe(2))';
+  put(config, JSON.stringify({ commitCmd: ["touch", marker] }));
+  put("tax.test.ts", original);
+  save("project check");
+  put("tax.e2e.ts", original);
+  put("vitest.config.ts", "");
+  for (const [change, verdict] of [
+    [original + "; {", "pending"],
+    [original.replace("test(", "test.skip(") + "; {", "fail"],
+    [original, "pass"],
+  ] as const) {
+    put("tax.test.ts", change);
+    git("add", ".");
+    const result = gateCommit(ctx);
+    const passed = verdict === "pass";
+    expect(result).toMatchObject({
+      ok: passed,
+      checkStatus: passed ? "passed" : "not_run",
+      quickExit: passed ? 0 : null,
+      guard: {
+        verdict,
+        mode: "staged",
+        base: "HEAD",
+        discovery: {
+          unguarded: ["tax.e2e.ts"],
+          runnerConfigs: ["vitest.config.ts"],
+        },
+      },
+    });
+    expect(readdirSync(root).includes("launched")).toBe(passed);
+    if (!passed) expect(result.fail.join()).toContain("pending");
+    if (verdict === "fail") expect(result.fail.join()).toContain("new-skip");
+  }
+}, 15000);
+
+test("commit distinguishes missing, unstarted, interrupted and failed checks", () => {
+  const {
+    ctx: { cwd },
+    env,
+    put,
+    save,
+    git,
+    root,
+  } = repo();
+  const gate = (path = process.env.PATH) => {
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "--no-install",
+        join(import.meta.dir, "../src/dn/cli.ts"),
+        "gate",
+        "commit",
+      ],
+      { cwd, env: { ...env, PATH: path } },
+    );
+    const receipt = JSON.parse(run.stdout.toString());
+    expect(run.exitCode).toBe(receipt.ok ? 0 : 1);
+    return receipt;
+  };
+  put(config, "{}");
+  save("no check");
+  expect(gate()).toMatchObject({
+    ok: true,
+    checkStatus: "not_run",
+    quickExit: null,
+    guard: { verdict: "pass" },
+  });
+  put(config, "{");
+  expect(gate()).toMatchObject({
+    ok: false,
+    checkStatus: "not_run",
+    guard: { verdict: "not_run" },
+  });
+  put(config, JSON.stringify({ commitCmd: ["false"] }));
+  save("failing check");
+  put("tax.e2e.ts", "");
+  git("add", ".");
+  writeFileSync(join(root, "tar"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  const isolated = gate(root + ":" + process.env.PATH);
+  expect(isolated).toMatchObject({
+    ok: false,
+    checkStatus: "not_run",
+    quickExit: null,
+    guard: { verdict: "pass", discovery: { unguarded: ["tax.e2e.ts"] } },
+  });
+  expect(isolated.fail.join()).toContain("tar extract failed");
+  expect(gate()).toMatchObject({
+    ok: false,
+    checkStatus: "failed",
+    quickExit: 1,
+  });
+  put(config, JSON.stringify({ commitCmd: ["./no-such-check"] }));
+  save("missing executable");
+  expect(gate()).toMatchObject({
+    ok: false,
+    checkStatus: "not_run",
+    quickExit: null,
+  });
+  put(config, JSON.stringify({ commitCmd: ["sh", "-c", "kill -TERM $$"] }));
+  save("interrupted check");
+  expect(gate()).toMatchObject({ ok: false, checkStatus: "interrupted" });
+}, 15000);
