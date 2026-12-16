@@ -1,14 +1,16 @@
 ---
 name: devnorm-adopt
-description: Audit a legacy repo, trim over-engineered gates, and plan vertical-slice DevNorm adoption.
+description: Assess an existing project and propose DevNorm adoption steps for confirmed gaps.
 disable-model-invocation: true
 ---
-# DevNorm Legacy Adoption (Explicit Only)
+# Assess an existing project
 
-Run ONLY when explicitly asked to adopt DevNorm in an existing repo. Never mutate files, hooks, or CI during audit.
+Explicit request only. Use the trusted Kit's `bin/dn`.
 
-1. Run read-only `dn audit --format json` (add `--probe` once commands exist; symlinks `node_modules`) for Git, hooks, lockfiles, `test-guard`, CI, and isolated-tree facts.
-2. Score legacy gates on 4 questions (real bugs? native-replaceable? offline/worktree-safe? worthwhile?) into keep / CI-only / retire; removals need decision-maker approval.
-3. Freeze static debt in baselines; list zero-test areas, unsupported languages, missing hooks, and large blobs in `uncovered` / `not_run`.
-4. Draft ≤1-page `AGENTS.md`, `.devnorm/config.json`, and 3–5 vertical slices.
-5. Hand off edits to `devnorm` (`dn route` → prior review → slices → review → `dn gate`).
+Start with static `dn audit --format json`. Leave files, hooks and CI untouched. Check discovery, blind spots, lockfiles, hooks, large blobs and CI. Report blockers, `uncovered` and `not_run`. The 120-line warning is diagnostic.
+
+Before `--probe`, verify working configuration, dependencies, side effects and permission to execute all configured checks. A HEAD archive can link dependencies and allow external writes.
+
+Propose only changes justified by gaps. Baseline existing debt. Assess gates by real defects, native alternatives, offline concurrency and cost. Reductions require owner approval of the exact change, equivalent protection and recovery.
+
+Route authorized edits via `devnorm` and `dn route`. Follow applicable prior review. Authorize `dn init` and hook replacement separately.

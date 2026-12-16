@@ -11,7 +11,8 @@ Git 用于保留可比较、可复验的精确候选与清晰交付历史。提�
 
 - 每次提交对应一个可复核的目标，包含该目标所需的实现、测试与文档；无关格式化或重构拆开提交。
 - 暂存前用 `git status --short` 和 `git diff` 核对工作区，排除临时文件、系统文件与凭据。选择性暂存后检查 `git diff --cached --stat` 与 `git diff --cached --check`。
-- 任务分支提交通过 `dn gate commit` 在隔离暂存树（`git write-tree`）上执行测试守卫与只读提交检查（优先 `commitCmd`，未配时退回 `quickCmd`），绝不在提交钩子内静默改写暂存区；因格式或可自动修复问题被拦截时，在工作区显式运行 `fixCmd` 后重新暂存。禁止使用 `--no-verify` 绕过检查，不伪造作者、签名或验证结论。
+- 任务分支提交前运行 `dn gate commit`。测试守卫检查暂存差异，通过后在隔离暂存树上执行 `commitCmd`，未配置时用 `quickCmd`。核对 `ok=true`、`guard.verdict=pass` 和 `checkStatus=passed`。命令未配置时即使退出 0 仍缺快检。目标分支另须可信全量和适用评审。
+- 盲区按实际运行器核实，例外按第 1.5 节核验。守卫待验、失败或回执不全就停，需补查时用 `dn guard tests`。旧版仍先单独执行守卫。显式修复后重新暂存，输入变更后重验。保留 Git 钩子，禁止静默改写暂存区、用 `--no-verify` 绕过检查或伪造作者、签名和结论。
 - 推荐 Conventional Commits（`<type>(<scope>): <description>`），正文简述原因、限制与实际验证命令及结果（`not_run` 如实注明）。
 
 ## 5.3 推送、PR 与双仓纯编译发布

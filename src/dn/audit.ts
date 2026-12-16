@@ -418,9 +418,11 @@ export function renderAuditMarkdown(r: AuditReport): string {
   }
   lines.push("");
 
-  lines.push("## Recommended Vertical Slices");
+  lines.push("## Options for confirmed gaps");
   if (r.recommendedSlices.length === 0) {
-    lines.push("- Ready for standard DevNorm workflow.");
+    lines.push(
+      "- No changes suggested. Check blockers and unverified items separately.",
+    );
   } else {
     for (const s of r.recommendedSlices) lines.push(`- ${s}`);
   }
@@ -629,7 +631,7 @@ export function auditProject(opts: AuditOptions): AuditResult {
     probe = {
       status: "not_run",
       reason:
-        "pass --probe to test configured commands in isolated git archive",
+        "Static audit only. Use --probe only with approval after checking working tree commands, dependencies and side effects. The HEAD archive does not prevent external writes.",
       timeoutMs: probeTimeoutMs,
       results: [],
     };
@@ -747,7 +749,7 @@ export function auditProject(opts: AuditOptions): AuditResult {
     probe.status === "error"
   ) {
     recommendedSlices.push(
-      "Slice 1 (Deterministic Commands & Isolation): lock dependencies, define offline commitCmd/fixCmd/quickCmd/fullCmd, and verify `dn audit --probe` passes in an isolated tree.",
+      "Address missing dependency locks, offline checks or failed probes as applicable. Before `dn audit --probe`, verify the working tree configuration, dependencies and side effects and confirm permission to run all checks.",
     );
   }
   if (
@@ -758,12 +760,12 @@ export function auditProject(opts: AuditOptions): AuditResult {
     largeBlobTotal > 0
   ) {
     recommendedSlices.push(
-      "Slice 2 (Harness, Hooks & Gate Trimming): review legacy hooks/gates with the 4 admission questions (decision-maker approval required for removals), freeze legacy lint baselines, and wire concise AGENTS.md + `dn init`.",
+      `Review flagged hooks, AGENTS.md or archive costs. The ${MAX_AGENTS_LINES}-line warning is diagnostic. Install with \`dn init\` or replace hooks only when authorized. Reducing or removing a gate requires decision-maker approval, evidence of equivalent protection and a recovery plan.`,
     );
   }
   if (ciFiles.length === 0 || !hasTestGuard) {
     recommendedSlices.push(
-      "Slice 3 (CI & Mixed-Team Floor): run `fullCmd` and `dn guard tests --base <target>` in CI with branch protection so contributors without local `dn` cannot bypass checks.",
+      "Check whether CI and branch protection enforce `fullCmd`, `dn guard tests --base <target>` and independent review for contributors without local `dn`.",
     );
   }
   if (
@@ -772,7 +774,7 @@ export function auditProject(opts: AuditOptions): AuditResult {
     unsupportedSourceExts.length > 0
   ) {
     recommendedSlices.push(
-      "Slice 4 (Characterization Tests & Explicit Uncovered): add characterization/smoke tests for touched critical paths, document remaining blind spots in `uncovered`, and schedule periodic architecture health checks.",
+      "Check actual test discovery. Before changing untested paths, add characterization or smoke tests. Record remaining blind spots in `uncovered`.",
     );
   }
 

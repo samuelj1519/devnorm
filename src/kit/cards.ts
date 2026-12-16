@@ -217,13 +217,25 @@ export function loadAndValidateKitCards(
 
   // Historical archives use the instructions of their own rule revision.
   if (ir.rules.some((r) => r.id === "prior-design-review" && r.version >= 6)) {
+    const combined = ir.rules.some(
+      (r) => r.id === "test-protection" && r.version >= 5,
+    );
     for (const [id, markers] of Object.entries(requiredGuidance)) {
       const text = (
         id === "router"
           ? parseFrontmatter(routerRaw).body
           : (cards.find((c) => c.id === id)?.body ?? "")
       ).replace(/<!--[^]*?-->/g, "");
-      for (const marker of markers)
+      const required =
+        combined && id === "router"
+          ? [
+              ...markers,
+              "dn gate commit",
+              "guard.verdict=pass",
+              "checkStatus=passed",
+            ]
+          : markers;
+      for (const marker of required)
         if (!text.includes(marker))
           errors.push(`Missing guidance in ${id}: ${marker}`);
     }

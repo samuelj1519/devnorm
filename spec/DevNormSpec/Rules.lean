@@ -37,11 +37,11 @@ def allRules : List Rule := [
       "DevNorm.guards_necessary"
     ] },
   { id := "test-protection"
-    version := 4
+    version := 5
     sectionPath := "standard/2-任务与协作流程.md"
     zh := "不得删除或削弱旧测试来换取通过。对暂存版和提交范围执行测试差异检查。简单任务只增断言时由作者证明能检出目标错误。正式任务由主审核对每项变动的理由和实际保护。删除或重命名测试、减少断言、新增跳过、联动修改源码与旧断言、变更预期或放宽保护时，先暂停相关改动。由决策者批准准确差异、理由、替代保障和恢复办法，独立于作者的测试或工具负责人核验或实施。规格、实现、测试与例外在同一原子候选中交独立复核。"
     en := "Never delete or weaken tests to pass. Check staged and committed diffs. For assertion-only additions on simple tasks, the author demonstrates detection of the target error. Formal reviewers check the reason and protection for each change. Pause deletions, renames, assertion reductions, new skips, joint source and existing assertion edits, expectation changes or weaker safeguards. Obtain owner approval of the exact diff, rationale, replacement protection and recovery. An independent test or tool owner verifies or implements it. Submit spec, implementation, tests and exception together for independent review."
-    appliesSummary := "All code and test modifications checked by `dn guard tests`."
+    appliesSummary := "Staged changes via `dn gate commit` or `dn guard tests`. Use `dn guard tests --base REF` for a range."
     requiredGuards := ["currentProof"]
     cards := ["implement", "tdd"]
     theorems := [
@@ -110,10 +110,10 @@ def allRules : List Rule := [
       "DevNorm.outcome_completion_requires_confirmation"
     ] },
   { id := "git-delivery"
-    version := 4
+    version := 5
     sectionPath := "standard/2-任务与协作流程.md"
-    zh := "提交、合入、打标签、推送与安装分别按已有授权执行。任务分支提交对准确暂存版执行快检；更新集成目标前完成准确组合的可信全量；远端推送使用原子推送并在推送后从实际推送地址回读目标引用、标签对象及解引用提交 SHA。预演和预演重试只读。续办须匹配原操作、模式与目标，结果未知时只读回查。写入前核对准确旧值和快进方向，不能覆盖他人更新。"
-    en := "Commit, integrate, tag, push, and install require separate authorization. Task commits check exact staged trees; target updates require trusted full verification of the combined tree; remote pushes are atomic and verified via readback of main, annotated tag, and peeled commit SHA. Preview and preview retries are read-only. Resume the original operation, mode and targets. Query unknown results without resending. Enforce exact old values and fast-forward checks at write time."
+    zh := "提交、合入、打标签、推送与安装分别按已有授权执行。任务分支提交对准确暂存版执行快检；更新集成目标前完成准确组合的可信全量；远端推送使用原子推送并在推送后从实际推送地址回读所推引用。发布附注标签时另核标签对象及解引用提交 SHA。预演和预演重试只读。续办须匹配原操作、模式与目标，结果未知时只读回查。写入前核对准确旧值和快进方向，不能覆盖他人更新。"
+    en := "Commit, integrate, tag, push, and install require separate authorization. Task commits check exact staged trees; target updates require trusted full verification of the combined tree; remote pushes are atomic. Read back each pushed ref at its destination. For annotated tags check both the tag object and peeled commit SHA. Preview and preview retries are read-only. Resume the original operation, mode and targets. Query unknown results without resending. Enforce exact old values and fast-forward checks at write time."
     appliesSummary := "All Git commit, merge, tag, and remote push operations."
     requiredGuards := ["authorized", "trustedFull"]
     cards := ["close"]

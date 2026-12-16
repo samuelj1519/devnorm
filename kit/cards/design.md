@@ -2,7 +2,7 @@
 id: design
 rules: [prior-design-review, test-protection]
 sources: [standard/1-工程原则.md, standard/2-任务与协作流程.md]
-synced: 2.3.0
+synced: 2.4.0
 ---
 # Design
 

@@ -38,7 +38,7 @@ Require exit 0 and `ok=true`. Use that exact `"$SKILL/bin/dn"` for the examples 
 
 ### Adopt in a project
 
-Run `dn audit --format md` in the project. Preserve existing hooks and confirm the approved checks run unattended in an isolated tree without `.git`. For example, if `bun test` is the approved quick and full check, register a project and an external ledger with the following commands.
+Start with static `dn audit --format md`. The example assumes authorization to register the project, install hooks and run `bun test` offline without `.git`. Before `--probe`, inspect the working configuration and dependencies. It executes configured commands and can affect external files.
 
 ```sh
 dn init --project-id demo --state-dir "$HOME/.local/state/devnorm/demo" \
@@ -50,7 +50,7 @@ Use your own stable project ID and dedicated directory. For tracked settings, us
 
 ### Run a task
 
-- For a known, bounded and reversible change preserving contracts, core journeys and guarantees, use `dn route --task "Correct a typo" --direct`. Verify the outcome independently, stage intended files and run `dn guard tests` and `dn gate commit`.
+- For a known, bounded and reversible change preserving contracts, core journeys and guarantees, use `dn route --task "Correct a typo" --direct`. Verify independently. For an authorized commit stage intended files and run `dn gate commit`. Require `ok=true`, `guard.verdict=pass` and `checkStatus=passed`. Check discovery gaps and exceptions. Before 2.4 run `dn guard tests` separately first and verify the project check ran.
 - For a core change, prepare the plan on a task branch. Run `dn route --task "Change checkout" --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`. Add `--remote origin` if the task includes remote delivery. Check the task ID and digest. Classification alone leaves the task unregistered.
 - Read `currentCards` together and retain specialist and later cards. Obtain applicable non-author design approval before coding. Pin the candidate to T1, obtain independent sign-off, run the target gate and reconcile the actual result. Repeat the applicable checks if the plan, base or candidate changes. A bare `dn gate push` checks the local sentinel only.
 - With 2.x, incomplete risk facts can exit 2. Supply the missing facts. For a multi-file plan use `--plan-set plan.json` in both registration and prior review. Optionally define mandatory checks and run `dn report check --task T1 --stage candidate --file report.json --require-pass`. See the [upgrade notes](CHANGELOG.md).

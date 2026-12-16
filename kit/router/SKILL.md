@@ -2,11 +2,14 @@
 name: devnorm
 description: Route and verify software changes.
 ---
-Use the trusted Kit's bin/dn throughout (verified copy only if absent). No dumps, duplicate hashing or unrelated exploration. Each write needs authority.
+Use the trusted Kit's bin/dn throughout (verified substitute only if absent). No dumps, rehashing or unrelated exploration. Each write needs authority.
 
-Before editing, run `dn capabilities --json --expect <skill>/capabilities.json`. Missing, failed or mismatched? Stop, report which, preserve the ledger and restore the trusted Kit.
+Before editing run `dn capabilities --json --expect <skill>/capabilities.json`. Missing, failed or mismatched? Stop, report why, preserve the ledger and restore the trusted Kit.
 - Unknown write? Read cards/incident.md. Query only the original operation ID. Push rejected? Check receipt and live refs.
-- Existing or uncertain? Check registration. With a task ID chain the check with `&& dn handoff --task T1`. Match project, scope, revision, plan, applicable approvals and action. Stop on drift or gaps blocking that action.
-- New? Pass facts as flags on the first call, e.g. `dn route --task "checkout change" --core-product` for a core journey. For observed behavior that breaks a promise add `--area debug`. Use `--direct` only if known, reversible, bounded and no contract, core journey or guarantee changes. Investigate missing facts read-only. Formal? Confirm --task-id registration and any required independent prior review before implementation.
+- Existing or uncertain? Check registration. With project access and task ID chain `&& dn handoff --task T1`. Otherwise stay within authorized records. Match project, scope, revision, plan, applicable approvals and action. Stop on drift or blocking gaps.
+- New? Pass facts on first call, e.g. `dn route --task "checkout" --core-product`. Add `--area debug` for broken promises. Use `--direct` only for known, reversible, bounded work preserving contracts, core journeys and guarantees. Investigate missing facts read-only. Formal? Confirm --task-id registration and required independent prior review before implementation.
 
-Read cards/<id>.md together for the work at hand. Use currentCards as a guide. If cardSource requests the original receipt, recover it. Keep specialist cards and later obligations. Verify real effects. Stage intended changes, run dn guard tests and dn gate commit. Require deliveryVerdict=pass from dn report check --file report.json.
+Read relevant cards/<id>.md together. Use currentCards as a guide. Recover originals when cardSource requires. Keep specialist cards and later obligations. Verify real effects.
+
+- Authorized commit? Stage intended files. Require `dn gate commit` ok=true, guard.verdict=pass and checkStatus=passed. Resolve gaps and exceptions. Keep hooks.
+- Direct report? `dn report check --file report.json --require-pass`. For formal reports bind task and base (close card). Require deliveryVerdict=pass.
