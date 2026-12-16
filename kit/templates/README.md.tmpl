@@ -37,21 +37,24 @@ Include recovery in project instructions even for read-only requests. For an unk
 | Grok | Check discovery, invocation and execution. | `not_run` |
 | omp | Check discovery, invocation and execution. | `not_run` |
 
-Review optional host templates before use. Bind commands to the checked CLI. A stop event or reminder cannot confirm delivery. Git hooks handle commits and pushes.
+Review optional host templates before use. Claude’s `post-bash` stores up to 200 command characters locally. Review data exposure first. A missing exit code defaults to 0 and cannot prove success. Bind commands to the checked CLI. A stop event or reminder cannot confirm delivery. Git hooks handle commits and pushes.
 
 ## Set up a repository
 
-Start with static `dn audit --format md`. The example assumes approval to register the project, install hooks and run `bun test` offline without `.git`. Before `--probe` inspect the working configuration, dependencies and side effects. It executes configured checks in a HEAD archive that may link dependencies and allow external writes.
+Start with static `dn audit --format md`. Registration itself can trigger migration.
+
+**Before the first v8 write**, stop old writers including hooks, close connections, back up the ledger and rehearse on a copy. Wait for exclusive access. Read-only v7 task and health queries leave the ledger unchanged. The first write backs it up and migrates it transactionally. Old untargeted grants cover only untargeted work. If interrupted, check version and integrity. To roll back, stop writes, preserve the new ledger and logs, restore the old version and backup separately, then reconcile new writes before resuming.
+
+This example assumes permission to register the project and install hooks, with `bun test` approved for offline checks in a tree without `.git`.
 
 ```sh
 dn init --project-id demo --state-dir "$HOME/.local/state/devnorm/demo" \
   --target-branch main --quick "bun test" --full "bun test"
-dn audit --probe
 ```
 
-Choose a stable project ID and dedicated directory outside the checkout. Keep the ledger available to all local participants and hooks. Check the installed pre-commit and pre-push hooks and run them on a disposable branch. Only use `--force-hooks` after authorization to replace existing hooks. Use `--update-config` for selected configuration changes. Optional `--commit` sets a read-only commit check and `--fix` names the command to run explicitly for fixes. Inspect `recommended_roles` in routing output or configure role tiers such as `--role-review deep`. Bare `dn init` can install hooks from an existing configuration. Register the project explicitly for durable tracking. Review the resulting `.devnorm/config.json` and use the approved adoption process to commit it to the target baseline before starting the task example.
+Only after setup succeeds, inspect the effective `commitCmd`, `quickCmd` and `fullCmd`, including retained settings. Run `dn audit --probe` only if all are authorized and their dependencies and side effects are understood. The HEAD archive does not prevent external writes.
 
-**Before the first v8 write**, stop old writers including hooks, close connections, back up the ledger and rehearse on a copy. Wait for exclusive access. Read-only v7 task and health queries leave the ledger unchanged. The first write backs it up and migrates it transactionally. Old untargeted grants cover only untargeted work. If interrupted, check version and integrity. To roll back, stop writes, preserve the new ledger and logs, restore the old version and backup separately, then reconcile new writes before resuming.
+Choose a stable project ID and dedicated directory outside the checkout. Keep the ledger available to all local participants and hooks. Check the installed pre-commit and pre-push hooks and run them on a disposable branch. Only use `--force-hooks` after authorization to replace existing hooks. Use `--update-config` for selected configuration changes. Optional `--commit` sets a read-only commit check and `--fix` names the command to run explicitly for fixes. Inspect `recommended_roles` in routing output or configure role tiers such as `--role-review deep`. Bare `dn init` can install hooks from an existing configuration. Register the project explicitly for durable tracking. Review the resulting `.devnorm/config.json` and use the approved adoption process to commit it to the target baseline before starting the task example.
 
 On `existing-ledger`, register the original directory with `--state-dir`. For missing state or identity mismatch stop and restore the association. Never substitute an empty ledger. Separate clones and machines require explicit handoff and trusted integration checks.
 
@@ -140,10 +143,10 @@ Query unknown effects read-only under the original operation ID. Stop on conflic
 Write `report.json` for the current candidate with `headSha`, `verified` entries containing `check` and `exit`, and arrays for `gaps`, `unrun` and `uncovered`. Use actual results. Include unavailable host checks.
 
 ```sh
-dn report check --task T1 --base "$BASE_SHA" --file report.json --require-pass
+dn report check --task T1 --base "$BASE_SHA" --file report.json
 ```
 
-For an unrelated direct task use `dn report check --file report.json`. Only `deliveryVerdict=pass` indicates a passing report. Use `--require-pass` in scripts so pending or failed verdicts exit nonzero. Record deployment, user acceptance and value separately.
+This inspection can exit 0 with a pending verdict. For an unrelated direct task use `dn report check --file report.json`. Only `deliveryVerdict=pass` indicates a passing report. Use `--require-pass` in scripts so pending or failed verdicts exit nonzero. Record deployment, user acceptance and value separately.
 
 ### Optional multi-file plan and acceptance checks
 

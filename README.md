@@ -38,15 +38,16 @@ Require exit 0 and `ok=true`. Use that exact `"$SKILL/bin/dn"` for the examples 
 
 ### Adopt in a project
 
-Start with static `dn audit --format md`. The example assumes authorization to register the project, install hooks and run `bun test` offline without `.git`. Before `--probe`, inspect the working configuration and dependencies. It executes configured commands and can affect external files.
+Start with static `dn audit --format md`. Registration can trigger a migration. Before upgrading, stop old writers and hooks, close connections, back up the ledger and rehearse on a copy. The example assumes permission to register the project and install hooks, with `bun test` approved for offline checks.
 
 ```sh
 dn init --project-id demo --state-dir "$HOME/.local/state/devnorm/demo" \
   --target-branch main --quick "bun test" --full "bun test"
-dn audit --probe
 ```
 
-Use your own stable project ID and dedicated directory. For tracked settings, use `--update-config` to change selected fields. Only replace existing hooks with authorization. Review and land the approved `.devnorm/config.json` on the integration branch before starting the example task. On upgrade, stop legacy writers and preserve the old ledger and backups. Recover a missing registered ledger before proceeding. An unregistered temporary ledger cannot guarantee continuity across restarts or clones.
+Only after setup succeeds, inspect the effective `commitCmd`, `quickCmd` and `fullCmd`, including retained settings. Run `dn audit --probe` only if all are authorized and their dependencies and side effects are understood. The HEAD archive does not prevent external writes.
+
+Use your own stable project ID and dedicated directory. For tracked settings, use `--update-config` to change selected fields. Only replace existing hooks with authorization. Review and land the approved `.devnorm/config.json` on the integration branch before starting the example task. Recover a missing registered ledger before proceeding. An unregistered temporary ledger cannot guarantee continuity across restarts or clones.
 
 ### Run a task
 
@@ -55,7 +56,7 @@ Use your own stable project ID and dedicated directory. For tracked settings, us
 - Read `currentCards` together and retain specialist and later cards. Obtain applicable non-author design approval before coding. Pin the candidate to T1, obtain independent sign-off, run the target gate and reconcile the actual result. Repeat the applicable checks if the plan, base or candidate changes. A bare `dn gate push` checks the local sentinel only.
 - With 2.x, incomplete risk facts can exit 2. Supply the missing facts. For a multi-file plan use `--plan-set plan.json` in both registration and prior review. Optionally define mandatory checks and run `dn report check --task T1 --stage candidate --file report.json --require-pass`. See the [upgrade notes](CHANGELOG.md).
 - Use `--area ui,tdd` and `--language zh` to guide card selection. Declare production impact with `--production` and supply risk facts. Omit `--direct` for production.
-- Resume by ID with `dn handoff --task T1 --format json`. Check registration, plan digest and next action before writing. For automation add `--require-pass` to `dn report check` to require `deliveryVerdict=pass`. Check receipts, deployment and user outcomes separately.
+- With project access, resume by ID with `dn handoff --task T1 --format json`. For narrower access read only authorized records. Check registration, plan digest and next action before writing. For automation add `--require-pass` to `dn report check` to require `deliveryVerdict=pass`. Check receipts, deployment and user outcomes separately.
 
 The [design and verification plan](docs/architecture/design-and-verification.md) explains architecture decisions and test value. Optionally group mandatory checks with `behaviors` in a plan set. Use the matching CLI and review the original inputs. `route --brief` omits model suggestions and `handoff --task T1 --brief` keeps the decision while trimming history. Omit the flag for full detail. Use `bun scripts/eval/cost.ts runs.jsonl baseline` for offline comparisons including failed attempts.
 

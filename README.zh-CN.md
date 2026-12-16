@@ -38,15 +38,16 @@ SKILL="$KIT/skills/devnorm"
 
 ### 接入项目
 
-先用 `dn audit --format md` 做静态检查。以下示例假定已获准登记项目、安装钩子并用 `bun test` 在无 `.git` 的隔离树内离线检查。`--probe` 会执行工作区配置的命令，先核对依赖和外部影响。
+先用 `dn audit --format md` 做静态检查。登记可能触发迁移。升级前停止旧写入器和钩子，关闭连接，备份账本并在副本演练。以下示例假定已获准登记项目、安装钩子并用 `bun test` 离线检查。
 
 ```sh
 dn init --project-id demo --state-dir "$HOME/.local/state/devnorm/demo" \
   --target-branch main --quick "bun test" --full "bun test"
-dn audit --probe
 ```
 
-按项目替换稳定 ID、独立的仓外账本目录、目标分支和检查命令。已有配置用 `--update-config` 更新指定字段。替换自管钩子前须取得授权。开始示例任务前，先按项目流程把获批的 `.devnorm/config.json` 纳入目标基线。升级前停用旧写入器，保留账本和备份。登记过的账本丢失时先恢复原关联。未登记的临时状态无法保证跨重启或跨克隆延续。
+登记成功后核对工作区实际保留的 `commitCmd`、`quickCmd` 和 `fullCmd`。仅在全部命令已获准、依赖与副作用已查清时运行 `dn audit --probe`。隔离树不能阻止外部写入。
+
+按项目替换稳定 ID、独立的仓外账本目录、目标分支和检查命令。已有配置用 `--update-config` 更新指定字段。替换自管钩子前须取得授权。开始示例任务前，先按项目流程把获批的 `.devnorm/config.json` 纳入目标基线。登记过的账本丢失时先恢复原关联。未登记的临时状态无法保证跨重启或跨克隆延续。
 
 ### 执行任务
 
@@ -55,7 +56,7 @@ dn audit --probe
 - 阅读返回的卡片。需要前审时，取得非作者批准后再开始实现。固定 T1 的准确候选，完成独立复核与目标检查后，按实际落地结果核销。方案、基线或候选变化时重新取得适用证据。无参 `dn gate push` 只检查本地哨兵。
 - 2.x 缺少风险事实时可能退出 2，请按提示补齐。多文件方案在登记与前审时都用 `--plan-set plan.json`。列出必验项后用 `dn report check --task T1 --stage candidate --file report.json --require-pass` 检查。升级与回退见[变更记录](CHANGELOG.md)。
 - 可用 `--area ui,tdd` 和 `--language zh` 指明领域及目标语言。影响生产时传 `--production` 并补齐风险事实，不能与 `--direct` 同用。
-- 续办时先查 `dn handoff --task T1 --format json`，核对登记、方案摘要和下一步。脚本在 `dn report check` 后加 `--require-pass`，仅在 `deliveryVerdict=pass` 时返回 0。目标回执、部署、用户验收与收益分别核实。
+- 仅获准查看指定记录时只查原件。有项目读取权限时用 `dn handoff --task T1 --format json`，核对登记、方案摘要和下一步。脚本在 `dn report check` 后加 `--require-pass`，仅在 `deliveryVerdict=pass` 时返回 0。目标回执、部署、用户验收与收益分别核实。
 
 完整命令见[项目接入模板](templates/项目接入.md)和 [Kit 操作示例](kit/templates/README.md.tmpl)。已安装的 Kit 以所选标签对应的版本为准。
 

@@ -177,13 +177,13 @@ function guardFailures(
 
 function runCmdInDir(cmd: string[], cwd: string) {
   const { DEVNORM_TRUSTED_FULL_SHA256: _, ...env } = process.env;
-  const { exit, detail, status } = runCheckedStep(
+  const { detail, ...result } = runCheckedStep(
     "isolated " + cmd[0],
     cmd,
     cwd,
     env,
   );
-  return { exit, stderr: detail, status };
+  return { ...result, stderr: detail };
 }
 
 /**
@@ -365,9 +365,11 @@ export function gateCommit(opts: {
         stage = "check";
         const r = runCmdInDir(activeCmd, isoDir);
         checkStatus = r.status ?? (r.exit === 0 ? "passed" : "failed");
-        quickExit = r.status === "not_run" ? null : r.exit;
+        quickExit = r.status ? r.processExit : r.exit;
         if (r.exit !== 0) {
-          fail.push(`${activeLabel} exit=${r.exit}: ${r.stderr}`);
+          fail.push(
+            `${activeLabel} ${r.status ?? "exit=" + r.exit}: ${r.stderr}`,
+          );
           if (cfg?.fixCmd) fixHint = cfg.fixCmd.join(" ");
         }
         stage = "cleanup";

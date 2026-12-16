@@ -54,9 +54,15 @@ export function runCheckedStep(
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
   });
-  const exit = result.error ? 1 : (result.status ?? 1);
-  if (exit === 0) return { exit, detail: "" };
-  const header = [step, "exit=" + exit, result.signal, result.error?.message]
+  if (result.status === 0 && !result.error && !result.signal)
+    return { exit: 0, detail: "" };
+  const exit = result.status || 1;
+  const header = [
+    step,
+    result.status == null ? "no exit code" : "exit=" + result.status,
+    result.signal,
+    result.error?.message,
+  ]
     .filter(Boolean)
     .join(" ");
   const render = (limit: number) =>
@@ -83,6 +89,7 @@ export function runCheckedStep(
   return {
     exit,
     detail,
+    processExit: result.status ?? null,
     status: started ? ("interrupted" as const) : ("not_run" as const),
   };
 }
