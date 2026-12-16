@@ -231,6 +231,7 @@ export function loadAndValidateKitCards(
           ? [
               ...markers,
               "dn gate commit",
+              "ok=true",
               "guard.verdict=pass",
               "checkStatus=passed",
             ]

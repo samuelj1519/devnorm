@@ -18,6 +18,7 @@ import {
   topupBudget,
 } from "./budget.ts";
 import {
+  commitInputError,
   gateCommit,
   gateIntegrate,
   gatePush,
@@ -1161,7 +1162,7 @@ switch (cmd) {
         emit({
           ok: false,
           gate: "commit",
-          error: e instanceof Error ? e.message : String(e),
+          error: "commit-input: " + commitInputError(e),
           guard: { verdict: "not_run" },
           checkStatus: "not_run",
           quickExit: null,

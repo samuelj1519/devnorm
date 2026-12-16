@@ -60,8 +60,12 @@ test("a longer actionable skill ships with measured growth, a shorter one missin
     await expect(buildKit(dir, options)).rejects.toThrow(
       "Missing guidance in router: capabilities --json --expect",
     );
-    for (const condition of ["guard.verdict=pass", "checkStatus=passed"]) {
-      writeFileSync(file, router.replace(condition, "ok=true"));
+    for (const condition of [
+      "ok=true",
+      "guard.verdict=pass",
+      "checkStatus=passed",
+    ]) {
+      writeFileSync(file, router.replace(condition, ""));
       await expect(buildKit(dir, options)).rejects.toThrow(
         "Missing guidance in router: " + condition,
       );

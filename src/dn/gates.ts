@@ -231,6 +231,18 @@ export function materializeTreeIsolated(
   }
 }
 
+// Parser and filesystem errors can include approval contents or external paths.
+export function commitInputError(error: unknown) {
+  if (error instanceof SyntaxError) return "invalid JSON";
+  if (error instanceof z.ZodError) return "invalid schema";
+  if (error instanceof Error && "code" in error) {
+    const code = error.code;
+    if (code === "EACCES" || code === "EPERM") return "access denied";
+    if (code === "ENOENT" || code === "EISDIR") return "file unavailable";
+  }
+  return "cannot read or verify input";
+}
+
 function commitGuardReceipt(report: ReturnType<typeof runGitTestGuard>) {
   const {
     discovery,
@@ -294,7 +306,7 @@ export function gateCommit(opts: {
     fail.push(...guardFailures(report, true));
   } catch (e) {
     guard = { verdict: "error" };
-    fail.push("test-guard: " + String(e));
+    fail.push("test-guard: " + commitInputError(e));
   }
   const uncovered: string[] = [];
 

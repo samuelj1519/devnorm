@@ -989,6 +989,35 @@ test("commit distinguishes missing, unstarted, interrupted and failed checks", (
     checkStatus: "not_run",
     guard: { verdict: "not_run" },
   });
+  const secret = "privateApprovalMarker";
+  put(config, secret);
+  expect(gate().error).toBe("commit-input: invalid JSON");
+  const allowFile = join(root, secret);
+  put(
+    config,
+    JSON.stringify({ allowFile, commitCmd: ["touch", join(root, "ran")] }),
+  );
+  save("external approval");
+  for (const [raw, error] of [
+    [secret, "invalid JSON"],
+    ["{}", "invalid schema"],
+  ] as const) {
+    writeFileSync(allowFile, raw);
+    const result = gate();
+    expect(result).toMatchObject({
+      ok: false,
+      guard: { verdict: "error" },
+      checkStatus: "not_run",
+      quickExit: null,
+      fail: ["test-guard: " + error],
+    });
+    expect(JSON.stringify(result)).not.toContain(secret);
+  }
+  mkdirSync(allowFile + "-dir");
+  put(config, JSON.stringify({ allowFile: allowFile + "-dir" }));
+  save("unreadable approval");
+  expect(gate().fail).toEqual(["test-guard: file unavailable"]);
+  expect(readdirSync(root)).not.toContain("ran");
   put(config, JSON.stringify({ commitCmd: ["false"] }));
   save("failing check");
   put("tax.e2e.ts", "");
