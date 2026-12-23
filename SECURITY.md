@@ -14,7 +14,7 @@ Use synthetic examples. Omit credentials, private project data, raw logs and led
 
 ## Supported versions
 
-Only the latest tagged release receives security fixes. Check the [changelog](CHANGELOG.md) and [Kit upgrade instructions](https://github.com/samuelj1519/devnorm#readme) before the first write to an existing ledger.
+Only the latest tagged release receives security fixes. Check the [changelog](CHANGELOG.md) and [Kit upgrade instructions](https://github.com/samuelj1519/devnorm/blob/main/docs/troubleshooting.md#upgrades-and-recovery) before the first write to an existing ledger.
 
 ## What to verify before use
 

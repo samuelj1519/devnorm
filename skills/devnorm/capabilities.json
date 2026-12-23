@@ -37,9 +37,9 @@
     "hook stop"
   ],
   "version": "0.1.0",
-  "buildKind": "release",
-  "sourceCommit": "c8116ad4a51f109404c41f09cf93baf91b001801",
-  "sourceTree": "ad4145a66b19e869942d8ad56cd5ecf0dd8ceb05",
+  "buildKind": "preview",
+  "sourceCommit": "6438595fdc44e078428f8b182972d5695315bc24",
+  "sourceTree": "cdd110b8b6b0dc1011b7bc66df7a716f0cc56c7e",
   "dirty": false,
-  "dnBinarySha256": "e673c31285c8d6571d8e754844d756ca4156b56c4b8389662603d3c59a33a2e2"
+  "dnBinarySha256": "69bd67a400a1ed7865da1b9f70a79f08ccfd97bc82e2592798334b21779b5771"
 }

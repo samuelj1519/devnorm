@@ -4,11 +4,13 @@ This repository contains a generated Kit. To change a skill, command or document
 
 - **Report a bug or request a change** through [DevNorm Issues](https://github.com/samuelj1519/devnorm-source/issues/new/choose). Include a [safe example](#voluntary-feedback).
 - **Report a security issue** through the [private channel](SECURITY.md).
-- **Propose a patch** using the [source contribution guide](https://github.com/samuelj1519/devnorm-source/blob/main/CONTRIBUTING.md). Edit Kit documentation in [`kit/templates/`](https://github.com/samuelj1519/devnorm-source/tree/main/kit/templates). Review the rendered preview.
+- **Propose a patch** using the [source contribution guide](https://github.com/samuelj1519/devnorm-source/blob/main/CONTRIBUTING.md). Edit the [guide sources and page templates](https://github.com/samuelj1519/devnorm-source/tree/main/kit). Review the rendered preview.
+
+[Support](SUPPORT.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Verify a build
 
-This is a **release** build of `0.1.0`. Check its [metadata](release.json) and origin before running the CLI.
+This is a **preview** build of `0.1.0`. Check its [metadata](release.json) and origin before running the CLI.
 
 **Preview.** Check `dirty` in `release.json`. Use the recorded `sourceCommit`, confirm its tree matches `sourceTree` and prepare the [source dependencies](https://github.com/samuelj1519/devnorm-source/blob/main/CONTRIBUTING.md).
 
@@ -19,7 +21,7 @@ Use the same build options, including any version override. Compare all files an
 
 **Published release.** Confirm the intended tag in [source](https://github.com/samuelj1519/devnorm-source/tags) and [Kit](https://github.com/samuelj1519/devnorm/tags). If either tag is missing, stop. Record the original `sourceCommit` and `sourceTree` from `release.json` for investigation. A rebuild from a known commit can confirm file contents, but cannot establish the missing tag. Never substitute `main`.
 
-Use Git and the Bun version pinned in the trusted source tag's `.bun-version`. Set `TAG` in your shell to the exact tag name, including the leading `v`. This check downloads both tags and installs the source build dependencies in a new directory.
+Use Git, `tar` and the Bun version pinned in the trusted source tag's `.bun-version`. Set `TAG` in your shell to the exact tag name, including the leading `v`. This check downloads both tags and installs the source build dependencies in a new directory.
 
 ```sh
 (
