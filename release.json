@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "projectionVersion": 2,
+  "buildKind": "release",
+  "version": "0.1.0",
+  "tag": "v0.1.0",
+  "dirty": false,
+  "sourceCommit": "c8116ad4a51f109404c41f09cf93baf91b001801",
+  "sourceTree": "ad4145a66b19e869942d8ad56cd5ecf0dd8ceb05",
+  "buildHash": "26c5198d73d04dd84d7884812f8bfc7bb1fd9de5ce76377fea5a8c42b251ff2a",
+  "specLockHash": "e0e1b06da90a7a5a478e7b3d921561734688312dc8f29478641b0ca4c66923b2",
+  "kernelTreeHash": "071043e78b386717c1df732498052ba2bb8bf812db8d30a7e6fb70eae8e9b87a",
+  "protocolsTreeHash": "0f795d2e15540c30a89fbb4a71f104218d020f89b99e4ae04d9e810a873d6bce",
+  "verifiedTheorems": 48,
+  "rules": [
+    {
+      "id": "simple-route",
+      "version": 6
+    },
+    {
+      "id": "prior-design-review",
+      "version": 6
+    },
+    {
+      "id": "test-protection",
+      "version": 5
+    },
+    {
+      "id": "formal-review-gate",
+      "version": 5
+    },
+    {
+      "id": "integration-trusted-full",
+      "version": 5
+    },
+    {
+      "id": "production-recovery",
+      "version": 3
+    },
+    {
+      "id": "git-delivery",
+      "version": 5
+    },
+    {
+      "id": "bounded-dispatch",
+      "version": 4
+    }
+  ],
+  "dnBinarySha256": "e673c31285c8d6571d8e754844d756ca4156b56c4b8389662603d3c59a33a2e2"
+}

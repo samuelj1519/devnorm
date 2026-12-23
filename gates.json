@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "gates": [
+  {
+    "op": "commitTask",
+    "needsTrustedFull": false,
+    "requires": ["authorized", "stagedQuickCheck", "testGuard"],
+    "ruleId": "git-delivery"
+  },
+  {
+    "op": "pushTask",
+    "needsTrustedFull": false,
+    "requires": ["authorized", "remoteReadback"],
+    "ruleId": "git-delivery"
+  },
+  {
+    "op": "commitTarget",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"],
+    "ruleId": "integration-trusted-full"
+  },
+  {
+    "op": "pushTarget",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard", "remoteReadback"],
+    "ruleId": "integration-trusted-full"
+  },
+  {
+    "op": "merge",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard"],
+    "ruleId": "integration-trusted-full"
+  },
+  {
+    "op": "publish",
+    "needsTrustedFull": true,
+    "requires": ["authorized", "priorReviewIfRequired", "independentReviewIfFormal", "trustedFull(base,candidate)", "testGuard", "annotatedOrSignedTag", "exactOldRefs", "fastForward", "atomicPush", "twoRepoReadback"],
+    "ruleId": "git-delivery"
+  },
+  {
+    "op": "install",
+    "needsTrustedFull": false,
+    "requires": ["authorized", "verifiedArtifactHash"],
+    "ruleId": "git-delivery"
+  }
+  ]
+}
