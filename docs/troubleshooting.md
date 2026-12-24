@@ -1,57 +1,56 @@
 # Troubleshoot DevNorm
 
-[Common problems](#common-problems) · [Upgrade and recover](#upgrades-and-recovery) · [Host checks](#host-checks) · [Remove](#remove-an-installation)
+[Common problems](#common-problems) · [Upgrade to v2.0](#upgrade-to-v20) · [Host checks](#host-checks) · [Remove](#remove-an-installation)
 
 ## Common problems
 
 | What you see | What to check next |
 | --- | --- |
-| `dn` is missing or capabilities disagree | Stop writes. Keep the original ledger. Restore the complete trusted Kit and repeat the [CLI check](../README.md#quick-start). Verify any replacement's origin **before** executing it. |
-| `dn init` failed or skipped a hook | Inspect the configuration, ledger location and both hooks. One hook may already be installed. Preserve existing hooks unless replacement was approved. |
-| `existing-ledger` or a missing project identity | Register the original directory with `--state-dir`. Stop on missing state or conflicting identities. Restore the trusted association before continuing. |
-| Missing source or Kit tag | Stop release verification. A matching version or file tree alone cannot establish that both tags exist. |
-| `incomplete-route-facts` and exit 2 | Investigate read-only and supply the missing facts. |
-| Exit 0 but no usable result | Inspect `probe.status` for audit, `checkStatus` for commit, `status` and `uncovered` for health, or `deliveryVerdict` for reports. |
+| `dn` is missing or capabilities mismatch | Restore the complete trusted Kit and rerun [the CLI check](../README.md#quick-start) (`protocolVersion=2`). Verify any substitute's origin before executing it. |
+| `dn init` failed or skipped a hook | Inspect `.devnorm/config.json` and both hook files in `git rev-parse --git-path hooks`. Preserve existing hooks unless replacement is approved. |
+| `incomplete-route-facts` (exit 1) | Investigate read-only and supply the missing risk flags, or pass `--direct` only after confirming all 6 direct-path facts. |
+| Exit `0` with incomplete result | Inspect `probe.status` for `audit`, `checkStatus` for `gate commit`, `status` and `uncovered` for `health run`, or `verdict` for `verify`. |
+| `dn op record` returns `op-id-conflict`, `op-already-terminal` or `invalid-op-transition` | Do not mint a new ID to bypass an active or unknown op. Run `dn op status --id <ID>` and verify the real destination state first; mint a new ID only for an authorized retry after confirmed `failed`. |
+| `dn review prep --cleanup` refuses to remove a directory | It only removes linked non-main Git worktrees reported by `git worktree list --porcelain`. Check the exact path. |
+| Unexpected `secret-scan` or `anti-pattern` finding | Redact real secrets and rotate if committed. For verified exceptions use `allowPaths`/`allowPatterns` in `.devnorm/config.json` or `// devnorm-ignore: <rule-id> <reason>`. |
 
-## Upgrades and recovery
+## Upgrade to v2.0
 
-Upgrade the four skills and CLI together. Save the original skill paths, `release.json` if available and a copy of any local edits. Use the same installation method and host selection as before. If you installed with the Skills CLI, check `npx skills list -g` for the current source and rerun the [installation](../README.md#quick-start). Check both shared links and any independent copies.
+DevNorm 2.0 is a clean break: it removes the SQLite task ledger, static host regex hook templates (`claude-settings.json`, `hooks/cursor/hooks.json`) and `devnorm-recall`.
 
-Reopen the host and compare `command -v dn` with the expected executable. Recheck `dn capabilities --json --expect "$SKILL/capabilities.json"`. Review existing Git hooks for absolute paths to earlier installations. The same version can identify different builds. Check protocol, operations, source revision, build kind and CLI SHA-256 against the trusted manifest. Older instructions may omit this check. Keep compatibility checks in project tests.
-
-**Before the first write to a version 8 ledger**, including registration, stop old writers and hooks, close connections, back up the ledger and rehearse on a copy. Wait for exclusive access. Read-only version 7 task and health queries preserve the ledger. The first write backs it up and migrates it transactionally. Old untargeted grants cover only untargeted work.
-
-After interruption check version and integrity. To roll back, stop writes, preserve the new ledger and logs, restore the old version and backup separately, then reconcile new writes before resuming. Use explicit handoff and trusted integration checks across clones and machines.
+1. Upgrade all four skills (`devnorm`, `devnorm-adopt`, `devnorm-verify-design`, `devnorm-health`) and `bin/dn` together. If you used the Skills CLI, inspect `npx skills list -g` and reinstall from the approved source.
+2. Remove obsolete keys (`roles`, `requireReleaseReview`, `releaseReview`, `hooksInstalled`, `reuseFull`) from `.devnorm/config.json`.
+3. Re-run `dn capabilities --json --expect "$SKILL/capabilities.json"` and confirm `protocolVersion=2`.
+4. Check local Git hooks for stale absolute paths pointing at an older build directory.
+5. For any in-flight external operations previously tracked elsewhere, preserve their original IDs and record current verified states in `dn op` if needed.
 
 ## Host checks
 
-Check discovery, invocation, command execution and a real task separately for each host version and mode. Mark unobservable results `unknown`. The table describes what to test. A local CLI check cannot establish host compatibility.
+Verify discovery, explicit invocation, command execution and one real task separately for each host version you use. Mark unobservable checks `unknown` or `not_run`.
 
-### Host configuration and optional hooks
-
-| Host | Configuration or check | Runtime |
+| Host | What to verify | Runtime |
 | --- | --- | --- |
-| Codex | Check automatic discovery of `devnorm`. The three [explicit skills](https://developers.openai.com/codex/skills/) set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`. Test both silence and named calls. | `not_run` |
-| Claude Code | Check [explicit invocation](https://code.claude.com/docs/en/skills) in skill frontmatter. Test `Stop` in `hooks/claude-settings.json` and message visibility separately. | `not_run` |
-| Cursor IDE and CLI | Test each mode with [hook format version 1](https://cursor.com/docs/agent/hooks) in `hooks/cursor/hooks.json`. | `not_run` |
-| Google Antigravity CLI and App | Check actual skill paths and loading separately. | `not_run` |
-| Grok | Check discovery, invocation and execution. | `not_run` |
-| omp | Check discovery, invocation and execution. | `not_run` |
+| Codex | Automatic discovery of `devnorm`; explicit-only `policy.allow_implicit_invocation: false` in `agents/openai.yaml` for the other three skills. | `not_run` |
+| Claude Code | Frontmatter `disable-model-invocation: true` honored for `devnorm-adopt`, `devnorm-verify-design`, `devnorm-health`; `dn` reachable from shell tool. | `not_run` |
+| Cursor IDE and CLI | Skill discovery and shell execution of `dn guard tests` and `dn verify`. | `not_run` |
+| Google Antigravity CLI and App | Skill paths loaded cleanly and `devnorm` router followed on a direct vs formal task. | `not_run` |
+| Grok | Discovery, invocation and CLI execution. | `not_run` |
+| omp | Discovery, invocation and CLI execution. | `not_run` |
 
-Review optional host templates before use. Claude’s `post-bash` stores up to 200 command characters locally. Review data exposure first. A missing exit code defaults to 0 and cannot prove success. Bind commands to the checked CLI. A stop event or reminder cannot confirm delivery. Git hooks handle commits and pushes.
+Git hooks handle commit and push enforcement independently of host-specific hook configs.
 
 ## Remove an installation
 
-First identify shared installations and project hooks that still call `dn`. Coordinate their removal or replacement with the project owner. Restore previous hooks from a known backup where applicable. Keep project configuration, evidence and ledgers available for unfinished work.
+First inspect project hooks that still call `dn` and coordinate removal or replacement with the project owner. Keep `.devnorm/config.json` and any `ops.jsonl` receipts if open work references them.
 
-For a Skills CLI installation, the following command targets all linked hosts. To remove skills from just one host, add `--agent` with its identifier. Review the proposed paths before confirming.
+With the Skills CLI (add `--agent <id>` to target one host):
 
 ```sh
-npx skills remove devnorm devnorm-adopt devnorm-health devnorm-recall -g
+npx skills remove devnorm devnorm-adopt devnorm-verify-design devnorm-health -g
 ```
 
-For a manual installation, remove only the four directories you copied and any CLI link you created. Remove the corresponding shell path setting. Reload the host, then check the skills list and `command -v dn` for another installation.
+For a manual install, delete only the four copied skill directories and any CLI symlink or `PATH` entry you added, then reload the host and verify `command -v dn`.
 
 ---
 
-[DevNorm](../README.md) · [Setup](setup.md) · [Tasks](workflow.md) · [Health and repair](health.md)
+[DevNorm](../README.md) · [Setup](setup.md) · [Tasks](workflow.md) · [Health checks](health.md)

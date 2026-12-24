@@ -10,7 +10,7 @@ This repository contains a generated Kit. To change a skill, command or document
 
 ## Verify a build
 
-This is a **preview** build of `0.1.0`. Check its [metadata](release.json) and origin before running the CLI.
+This is a **release** build of `2.0.0`. Check its [metadata](release.json) and origin before running the CLI.
 
 **Preview.** Check `dirty` in `release.json`. Use the recorded `sourceCommit`, confirm its tree matches `sourceTree` and prepare the [source dependencies](https://github.com/samuelj1519/devnorm-source/blob/main/CONTRIBUTING.md).
 
@@ -50,15 +50,5 @@ Keep project evidence local. You can share a synthetic comparison like this one.
 
 Include applicable versions, cost and limits. A successful simplification is useful feedback too.
 
-- `dn health feedback` creates an offline draft. `dn health feedback --finding F --format json` adds only blocking and resolution flags from the selected finding. Neither command uploads anything.
-- Keep the public ID when forwarding. Increment the revision when editing. Obtain approval for the exact text and destination before sharing. Never include private data, traces, reports or logs.
-
-## Optional follow-up
-
-Follow-up is off by default. If later evidence could change a decision, use the existing issue or milestone. Address known defects now.
-
-> At the next release, the release owner will compare planned health jobs with the dashboard. If an incomplete check appeared green, correct the consumer or its example. Use existing runs only. Stop at that release.
-
-1. Start with all planned jobs, including cancellations. Match the first report to the dashboard by run and attempt. Count retries as cost. A later pass cannot erase a false green.
-2. Mark missing records as gaps. If only selected cases survive, give examples without a rate. In a review, the first signature alone cannot establish how the first implementation behaved.
-3. Use only authorized records. If they expire early, shorten the window or obtain approval to retain minimal IDs, versions, order and results locally in the existing job. Stop on withdrawal, decision or expiry. Extend only for new evidence and set a new deadline. Honor retention rules and open obligations.
+- `dn health feedback --type defect` (or `--type practice`) creates an offline Markdown/JSON draft. Nothing is uploaded.
+- Redact private paths, credentials, traces and logs, and obtain approval for the exact text and destination before sharing.

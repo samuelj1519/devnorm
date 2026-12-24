@@ -1,10 +1,9 @@
 # Design
 
-Trace one task from first action to recipient. Keep priorities and avoid forbidden effects. Goal unclear? Contrast outcomes on one input without writing.
+Trace one task from first action to recipient. Keep priorities and avoid forbidden effects. If the goal is unclear, contrast concrete outcomes on one input before writing.
 
-Before choosing, verify assumptions that could rule out a design. Reuse applicable evidence. If needed, run a minimal check. Defer only choices lacking evidence. Trial code needs authorization and any required prior review.
-
-- Slice end-to-end. For major changes compare two viable designs on equal terms. Start with removal or reuse. What does each addition enable or protect? Weigh migration, operation, checks and rework by owner over time. Explain the design and trade-offs.
-- Trace rules, conflicts and precedence to owners. Map stable IDs, facts vs views, legal transitions, final writer, trust, isolation and recovery. Resolve ambiguous signals read-only. Bind models by generation or differential tests.
-- Pin setup, order, real entrypoint, independent expectation, stage, target and required checks per critical behavior.
-- Register facts on the task branch, e.g. `dn route --task checkout --core-product --task-id T1 --plan-file plan.md --target-ref refs/heads/main`. For multiple inputs or declared checks use `--plan-set plan.json`. For pushes add `--remote origin`. Match taskId, routeRevision, planSha256 and require `taskRoutePersisted=true`. Await required prior review.
+- Slice end-to-end. For nontrivial changes compare at least two viable designs on equal terms. Start with removal or reuse. Weigh migration, operations, checks and rework by owner over time.
+- Trace rules, conflicts and precedence to one owner. Map stable IDs, facts vs views, legal transitions, final writer, isolation and recovery. Verify assumptions that could rule out a design with the smallest read-only check.
+- Pin preconditions, order, real entrypoint, independent expectations, failure criteria and unaffected data for each critical behavior before coding.
+- For formal changes touching core journeys, contracts, auth/trust, shared writes, persistent data/migrations, concurrency or irreversible effects, load `verify-design.md` and get a fresh non-author design review before dependent implementation.
+- Check routing with `dn route --task "<summary>" [risk flags]`. Do not treat routing output as write authority.

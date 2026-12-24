@@ -1,52 +1,69 @@
 # Connect a project
 
-Use the same [verified CLI](../README.md#quick-start) for the audit, registration and checks. Run the static audit first to decide whether registration would help.
+Use the same [verified CLI](../README.md#quick-start) for audits, checks and hooks. Start read-only and pick the smallest adoption tier that fits the project.
 
-## Inspect the repository
+## Adoption tiers (L0 / L1 / L2)
 
-Start in the target Git repository. A static audit reports configuration, Git hooks and gaps without running the project's checks.
+| Tier | Changes required | What you get |
+| --- | --- | --- |
+| **L0 — Zero config** | None (no `dn init`, no hooks) | Run `dn guard tests` on diffs and `dn verify --mode quick` before PRs or handoffs. |
+| **L1 — Repo config & hooks** | `.devnorm/config.json` + local Git hooks | Automated `pre-commit` (`dn gate commit`) and `pre-push` (`dn gate push --pre-push`) with test protection, anti-pattern warnings, secret/private-path scanning and optional scope limits. |
+| **L2 — CI & team gates** | L1 + CI workflow & branch protection | Enforced `dn gate integrate --base main` (or `dn verify --mode full --base main`) and `dn guard tests --base main` plus independent `dn review prep` reviews on formal changes. |
+
+## Inspect the repository (read-only)
+
+Run a static audit inside the target Git repository. It reports configuration, hooks, large files, CI coverage and gaps without running project commands.
 
 ```sh
 dn audit --format md
 ```
 
-On a new project, missing configuration and a probe marked `not_run` are expected. If you only need an assessment, stop here.
+Missing configuration and a probe marked `not_run` are expected on a new repo. For an L0 trial, stop here and run `dn guard tests` or `dn verify --mode quick --cmd "bun test"` whenever you want checks.
 
-## Register the project
+## Enable L1 (config and Git hooks)
 
-Check the tools for the operations you plan to use. Project checks use `tar` to unpack a Git tree. Integration requires Git with `git merge-tree --write-tree` support. The example assumes a project with working Bun tests.
+Project checks unpack a Git tree with `tar`. Integration checks require Git with `git merge-tree --write-tree`. Commands passed to `--quick`, `--full` or `--commit` split on whitespace; wrap pipelines or multi-step checks in a project script such as `bun run check`.
 
-**This step writes files.** Check existing hooks and [ledger upgrades](troubleshooting.md#upgrades-and-recovery) first. Choose a stable project ID, a persistent state directory outside the checkout and the actual integration branch. Use approved offline checks that work without `.git`. Options such as `--quick` split on whitespace. Put pipelines or multi-step checks in a project script, such as `bun run check`.
-
-The example assumes permission to register the project and install Git hooks. If you manage your own hooks, add `--no-hooks` to keep them. Registration still writes configuration and state. If hooks are absent, report that gap. A delivery report cannot pass while required hook coverage is missing.
+**This step writes files.** Inspect existing hooks first. Add `--no-hooks` if you manage Git hooks yourself.
 
 ```sh
-dn init --project-id demo --state-dir "$HOME/.local/state/devnorm/demo" \
-  --target-branch main --quick "bun test" --full "bun test"
+dn init --target-branch main --quick "bun test" --full "bun test"
 ```
 
-1. Check `ok`, `configAction`, `ledger`, `installedHooks`, `skippedHooks` and `hooksInstalled`. A failed setup can leave partial changes. [Inspect them before retrying](troubleshooting.md).
-2. Run `dn audit` to check the effective `commitCmd`, `quickCmd` and `fullCmd`. Existing values can survive setup. Run `dn audit --probe` only when **all** commands and effects are approved. Commands come from your working tree and run in a copy of HEAD. They can still write outside it. Even on exit 0, require `probe.status=passed` and inspect `probe.results`, `blockers` and `uncovered`.
-3. Check that local participants and hooks find the same ledger. Exercise the installed hooks on a disposable branch. Review and land the approved `.devnorm/config.json` on the target baseline before registering a formal task.
+1. Check `ok`, `configAction`, `installedHooks` and `skippedHooks`. Use `--update-config` to update specific keys without overwriting unrelated settings, and `--force-hooks` only with approval to replace existing hooks.
+2. Run `dn audit` to verify effective `commitCmd`, `quickCmd` and `fullCmd`. Run `dn audit --probe` only when **all** configured commands and side effects are approved (they run in a copy of HEAD but can still reach external resources). Require `probe.status=passed` and inspect `blockers` and `uncovered`.
+3. Exercise hooks on a disposable branch and commit the approved `.devnorm/config.json`.
 
-### Existing settings and project instructions
+### Optional `.devnorm/config.json` v2 keys
 
-Use `--update-config` for selected settings. With existing configuration, bare `dn init` can install hooks. Use `--force-hooks` only with explicit approval to replace them. Set `--commit` for a read-only commit check and `--fix` for a separate, explicitly invoked repair. For role selection see `recommended_roles` in full routing output or set a tier such as `--role-review deep`.
+```json
+{
+  "commitCmd": ["bun", "run", "format:check"],
+  "quickCmd": ["bun", "test"],
+  "fullCmd": ["bun", "run", "verify:tree"],
+  "healthCmds": [{ "name": "tests", "cmd": ["bun", "test"] }],
+  "allowFile": "verification/test-guard-allow.json",
+  "targetBranches": ["main"],
+  "antiPatterns": { "mode": "warn" },
+  "secretScan": { "enabled": true, "allowPaths": [], "allowPatterns": [] },
+  "scopeGuard": { "allowPaths": [], "maxFiles": 25 }
+}
+```
 
-The Kit leaves project instructions alone. Add only missing guidance to the file your host reads before the first decision. Point to a real entry point, an approved example and its independent check.
-
-> Start with the user's obstacle and latest confirmed choices. Preserve existing commitments. Prefer the simplest complete path through use, recovery and maintenance. Check uncertain assumptions against actual behavior. Show alternatives on the same input when the user must decide.
+- `antiPatterns.mode`: `"off"`, `"warn"` (default) or `"error"`. Flags newly added assertionless tests, tautological/mock-only tests and silent empty `catch {}` blocks.
+- `secretScan`: scans added lines for API keys, tokens, PEM private keys and local private paths. Supports `allowPaths`, `allowPatterns` and inline `// devnorm-ignore: secret-scan <reason>`.
+- `scopeGuard`: optional path allowlist (`Bun.Glob` patterns) and `maxFiles` budget for bounded diffs.
 
 ## Verify the connection
 
-A fresh clone does not inherit the original checkout’s hooks or ledger registration. For this exercise, use a disposable clone with a task branch, its own project ID and a new state directory. Follow the [registration steps](#register-the-project) there and inspect the paths in both hooks.
+In a disposable clone with a task branch:
 
-1. Stage a harmless change and run `dn gate commit`. Check `guard.verdict=pass` and `checkStatus=passed`. A successful check says nothing about unstaged edits.
-2. In the same clone, remove one assertion from a recognized test. Stage it and confirm the gate rejects the change for `assertion-decrease`. Restore that test in both the working tree and the index before continuing.
-3. [Register a sample task](workflow.md#formal-example-with-local-delivery) on an isolated branch. Resume it in a fresh session. Compare the task ID, plan digest and next action with the registration receipt.
+1. Stage a harmless edit and run `dn gate commit`. Confirm `ok=true`, `guard.verdict=pass` and `checkStatus=passed`.
+2. Delete one assertion from a recognized test, stage it and confirm `dn gate commit` rejects it for `assertion-decrease`. Restore the test in both the working tree and index.
+3. Run `dn verify --mode quick --format md` and inspect the generated receipt (`headSha`, `guard`, `check`, `uncovered`).
 
-Keep the CLI and its skills in a stable location. Hooks created with a temporary preview can stop working when the directory disappears. Inspect `git rev-parse --git-path hooks` and the executable paths in both hook files before removing a build.
+Keep the CLI and skills in a stable location. Check `git rev-parse --git-path hooks` before removing a temporary build referenced by local hooks.
 
 ---
 
-[DevNorm](../README.md) · [Tasks](workflow.md) · [Health and repair](health.md) · [Troubleshooting](troubleshooting.md)
+[DevNorm](../README.md) · [Tasks](workflow.md) · [Health checks](health.md) · [Troubleshooting](troubleshooting.md)

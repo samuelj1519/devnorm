@@ -1,20 +1,14 @@
 ---
 name: devnorm-health
-description: Check project outcomes, recurring findings and whether safeguards still earn their cost.
+description: Run configured project health checks and draft voluntary offline feedback.
 disable-model-invocation: true
 ---
-# Periodic health
+# Project health and feedback
 
-Explicit request only. Use the trusted Kit's `bin/dn`.
+Explicit request only. Keep changes out of this workflow; route any fixes through `devnorm`.
 
-- For inspection only, use `dn health status` and stop.
-- `dn health run` executes project `healthCmds`. Check authority and effects first. Exit 0 can mean `failed`, `partial` or `not_run`. Read `status` and `uncovered`. Only `passed` confirms the configured checks.
-- Before authorized writes require `dn capabilities --json --expect <skill>/capabilities.json` against the main skill. Keep isolated findings in the task. Route fixes via `devnorm`.
-
-For systemic issues reuse an open cycle or `dn health open --cycle C`. Record `dn health finding --cycle C --class K --event E --summary "..."`. Reuse K per rule, E per incident. Flag blockers with `--blocker`.
-
-On recurrence retest prior safeguards. Check defects, native alternatives, offline concurrency and cost. Keep noisy checks out of pre-commit. Register `dn health prevent --class K --kind auto-ticket --ref T` or justify `--kind non-automatable` in `--ref` with steps and exit criteria in `--manual-step`.
-
-Verify each revision against the original failure and a valid case. Check activation separately. `dn health resolve --cycle C --finding F --evidence "..."` records disposition only. `dn health close --cycle C` enforces `HealthInv`. Check pending owners, dates and revisions.
-
-For an agreed follow-up, compare the original scope with actual recipient outcomes, including missing results and retries. Stop at the decision or deadline. See Kit CONTRIBUTING for an example. Optional `dn health feedback` drafts offline. Redact and obtain approval for exact text and destination before sharing.
+- **Run configured checks**: execute `dn health run` only after checking and approving `healthCmds` in `.devnorm/config.json` and their side effects.
+  - Exit `0` can still mean `failed`, `partial` or `not_run`. Always read `status` (`passed` only confirms configured checks) and `uncovered`.
+  - Use `--format md` for readable output or `--format json` for CI gating. Fail automation unless `ok === true`, `status === "passed"` and `uncovered.length === 0`.
+- **Escalate repeat defects**: when the same root cause fails twice under one hypothesis, stop patching and escalate via `dn route --task "<summary>" --area debug --failed-attempts 2`.
+- **Draft offline feedback (optional)**: run `dn health feedback --type defect` or `--type practice` to generate a local Markdown/JSON draft. Nothing is uploaded. Redact private data, logs, paths and credentials, and obtain approval for the exact text and destination before sharing.

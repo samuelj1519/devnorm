@@ -1,9 +1,9 @@
-# Debug & Root Cause
+# Debug & root cause
 
-- Contain active impact first within authority; preserve the failing sample, raw command, exit code, and state.
-- Trace from failure entrypoint to the earliest point of divergence and inspect sibling callers relying on the same invariant.
-- Test at least two competing causes with the cheapest distinguishing observation. Start from the user's actual first action. A preliminary check may itself change state.
-- Distinguish real product regressions from environment/sandbox failures; record environment blocks as `not_run` / pending.
-- Prefer removing the cause of recurrence. A local fix may cover every entry. Give temporary containment an owner and an exit condition.
-- For serious incidents explain why the defect escaped, spread or defeated earlier measures. Keep evidence in the task. Link systemic follow-up via health.
-- Replay the failure and a valid neighbor. Protect tests with `dn gate commit` when committing or `dn guard tests` separately. Never weaken tests. After 2 failed repairs under one hypothesis, challenge the premise and escalate to `formal` with prior review. Use `--regression` or `--failed-attempts 2` as applicable. For tracked attempts see `dn route --help` (`--repair`).
+- Contain active impact first within authority. Preserve the failing input, exact command, exit code and state.
+- Trace from the real failure entrypoint to the earliest divergence and inspect sibling callers relying on the same invariant.
+- List at least **two competing** hypotheses and run the cheapest discriminating experiment before editing. Do not guess-and-patch.
+- Separate real regressions from environment/sandbox failures; record blocked checks as `not_run` / pending.
+- Prefer removing the cause of recurrence over special-casing one symptom. Give any temporary containment an owner and exit condition.
+- Replay the failing case and a valid neighbor after the fix. Protect tests with `dn guard tests` or `dn gate commit`. Never weaken assertions or add `.skip`.
+- **Circuit breaker**: after **2 failed repairs** under one hypothesis, stop patching, challenge the shared premise, and escalate to `formal` design verification and review (`dn route --task "<summary>" --area debug --failed-attempts 2`). Use `--regression` for confirmed regressions.

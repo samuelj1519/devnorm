@@ -2,6 +2,17 @@
 
 Changes to the development standard, CLI and skills ship together. Each version has matching tags in [source](https://github.com/samuelj1519/devnorm-source/tags) and [DevNorm](https://github.com/samuelj1519/devnorm/tags).
 
+## [2.0.0] - 2026-12-24
+
+Major clean-break simplification for modern coding agents and models.
+
+- Replace the Lean 4 build/export pipeline with an executable TypeScript reference spec (`src/spec/rules.ts`) and exhaustive 64-combination route checks; keep `ReleaseRefs.tla` and `Retry.tla` as standalone optional protocol specs.
+- Streamline `dn` to 15 focused, zero-SQLite operations (`protocolVersion: 2`), removing the single-machine SQLite review/budget/CAPA health ledger and regex bash hooks.
+- Add `dn verify` (machine-collected JSON/Markdown receipts), `dn review prep` (isolated review worktrees and overlap checks), and `dn op record|status` (monotonic JSONL idempotent operation receipts).
+- Upgrade `test-guard` with AI anti-pattern detection (assertionless/tautological tests, silent empty `catch {}`), redacted secret/private-path scanning, and scope guard limits.
+- Redesign the capability pack to 4 skills (`devnorm`, `devnorm-adopt`, `devnorm-verify-design`, `devnorm-health`) and 7 high-leverage micro-cards with L0/L1/L2 progressive adoption.
+- Accept retired v1 keys when reading historical base/remote `.devnorm/config.json` objects during `gate integrate` and `gate push --pre-push`, while keeping current configs strictly validated.
+
 ## [0.1.0] - 2026-12-23
 
 Initial public baseline for DevNorm.

@@ -1,7 +1,8 @@
 # Implement and check
 
-- Check scope and approval against current decisions even on a plan match. Questions alone change no goal. Pause affected work on unclear limits. Revisit changes to priorities, outcomes, safeguards or recovery. Stay in scope.
-- Reuse code, standard libraries and locked dependencies. Isolate scripts offline without prompts. Run `fixCmd` explicitly, inspect and restage.
-- Trace competing entrypoints to the final effect. Make the supported path easy to copy. Migrate callers before removing obsolete APIs. Isolate required legacy behavior. Run targeted checks, then replay the user's first action from the original state and verify related invariants.
-- Keep tests, data and assertions. `dn gate commit` includes the staged guard. Use `dn guard tests` for standalone diagnostics, explicit allowances or with `--base REF` for ranges. Check blind spots against actual discovery. Stop on pending or weakening. Verify exact-diff approval and independent evidence.
-- Switch to formal on regression or two failed repairs under one hypothesis. Keep the task ID. For formal review run `dn candidate pin --author A --task T1` on the task commit or exact staged target. Check task and SHAs. Share `candidateId`.
+- Stay in scope and honor current decisions. Pause affected work if priorities, contracts, safeguards or recovery change.
+- Reuse existing code, standard libraries and pinned dependencies. Never auto-install tools at runtime. Run `fixCmd` explicitly, inspect and restage.
+- Trace competing entrypoints to the final writer. Migrate callers before removing obsolete APIs so agents do not copy dead patterns. For large structural edits use a repeatable script or AST transform tested on a sample first.
+- Write tests from independent expectations before or alongside logic. For clear rules, confirm the new test fails for the right reason first. Run targeted checks, then replay the user's actual first action and a valid neighbor.
+- Keep tests, data and assertions intact. Run `dn guard tests` standalone (or `--base REF` for ranges) to catch weakened tests, assertionless/tautological/mock-only tests, silent `catch {}`, secrets, private paths and scope drift.
+- Stage only intended files and run `dn gate commit` when authorized. After **2 failed repairs** under one hypothesis, stop patching, challenge the premise and escalate to `formal` (`dn route --failed-attempts 2`).
