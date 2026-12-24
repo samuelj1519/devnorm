@@ -11,6 +11,6 @@ Route by risk (use `dn route --task "<summary>" [flags]` when uncertain):
 - **unknown write**: read `cards/incident.md`, run `dn op status --id <ID>`, and query the original operation ID read-only. Never resend while unknown.
 
 Load only the cards for your current stage: `design`, `verify-design`, `implement`, `debug`, `review`, `deliver`, `incident`. Keep specialist obligations for later stages.
-- On commit: run `dn gate commit` (protects tests, scans secrets/anti-patterns, checks scope).
+- On commit: run `dn gate commit` (protects tests, scans secrets/anti-patterns, checks scope); do not inspect `.git/hooks/*`—use `dn audit` if hook status is needed.
 - On handoff or PR: run `dn verify --mode quick` (or `full` for integration targets) and attach the receipt.
 - For L0/L1/L2 adoption, tiered verification, or health checks, invoke `devnorm-adopt`, `devnorm-verify-design`, or `devnorm-health` explicitly.

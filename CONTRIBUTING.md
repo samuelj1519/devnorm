@@ -10,7 +10,7 @@ This repository contains a generated Kit. To change a skill, command or document
 
 ## Verify a build
 
-This is a **release** build of `2.0.0`. Check its [metadata](release.json) and origin before running the CLI.
+This is a **release** build of `2.0.1`. Check its [metadata](release.json) and origin before running the CLI.
 
 **Preview.** Check `dirty` in `release.json`. Use the recorded `sourceCommit`, confirm its tree matches `sourceTree` and prepare the [source dependencies](https://github.com/samuelj1519/devnorm-source/blob/main/CONTRIBUTING.md).
 

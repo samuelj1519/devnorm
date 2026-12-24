@@ -4,7 +4,7 @@ DevNorm helps coding agents decide when a change needs formal design verificatio
 
 **[Quick start](#quick-start)** · [Connect a project](docs/setup.md) · [Work on a task](docs/workflow.md) · [Troubleshooting](docs/troubleshooting.md) · [Source](https://github.com/samuelj1519/devnorm-source)
 
-**2.0.0 · release** · [Verify this build](CONTRIBUTING.md#verify-a-build) · [Tags](https://github.com/samuelj1519/devnorm/tags)
+**2.0.1 · release** · [Verify this build](CONTRIBUTING.md#verify-a-build) · [Tags](https://github.com/samuelj1519/devnorm/tags)
 
 ## Quick start
 
@@ -78,7 +78,7 @@ This repository is generated from [DevNorm source](https://github.com/samuelj151
 
 - [CLI](skills/devnorm/bin/dn) (~894 KB) · [Capabilities](skills/devnorm/capabilities.json) · [Build metadata](release.json)
 - [Routing decisions](decision.md) · [Gate requirements](gates.json) · 8 rules
-- Source commit `e532d2f5d0706298183bbde62ac4f7042d4768b1`
-- Build hash `d8a929a4ac0197bcf0d7e2caa2f183355257d1b3964dfc612aef8673ebdbaeaa`
+- Source commit `7e8236c56ffb9d2632e1067e75f65131e5c7d267`
+- Build hash `fe7c09d82ddcdcbe42690295c285f783fb27eb552b6e15e1364356e88fb30898`
 
 [Help](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

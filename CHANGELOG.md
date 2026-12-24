@@ -2,6 +2,13 @@
 
 Changes to the development standard, CLI and skills ship together. Each version has matching tags in [source](https://github.com/samuelj1519/devnorm-source/tags) and [DevNorm](https://github.com/samuelj1519/devnorm/tags).
 
+## [2.0.1] - 2026-12-25
+
+- Accept retired v1 keys in historical `HEAD:.devnorm/config.json` during `dn gate commit`, `dn guard tests`, and `dn gate push --pre-push`, while keeping staged configs strictly validated and reporting `configSource`, `configIssues`, and `detail` on schema errors.
+- Fix `CliExit` handling in `src/dn/cli-core.ts` (`guard` and `gate commit`) and filter vanished test paths in `verify --affected` (and include `tests/dn-v2.test.ts` for `src/dn/` changes).
+- Update `devnorm` skill, `deliver.md`, and `CONTRIBUTING.md` to avoid directly reading `.git/hooks/*` (use `dn audit` instead).
+- Add explicit Subtraction and User-friction review checks to `design.md` and `review.md`.
+
 ## [2.0.0] - 2026-12-24
 
 Major clean-break simplification for modern coding agents and models.

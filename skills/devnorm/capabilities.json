@@ -17,10 +17,10 @@
     "health run",
     "health feedback"
   ],
-  "version": "2.0.0",
+  "version": "2.0.1",
   "buildKind": "release",
-  "sourceCommit": "e532d2f5d0706298183bbde62ac4f7042d4768b1",
-  "sourceTree": "aec4e80ce4b4646be221f9fae12326652a117450",
+  "sourceCommit": "7e8236c56ffb9d2632e1067e75f65131e5c7d267",
+  "sourceTree": "1a56b149199fd2517360f47ada3cbb762d4f6068",
   "dirty": false,
-  "dnBinarySha256": "b26b438afdde4f4ad10a8be547b8b90044fa3cb9bd11e0a03f23ccb4872b3cbf"
+  "dnBinarySha256": "212b97b388cfaf6c77bf307fc415dd413bce84a9b68d1b0b2c33cd5fae2aa907"
 }

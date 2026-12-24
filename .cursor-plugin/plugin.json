@@ -1,6 +1,6 @@
 {
   "name": "devnorm",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Agent skills and the dn CLI for planning, reviewing and verifying software changes.",
   "skills": "./skills",
   "license": "MIT"
