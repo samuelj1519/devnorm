@@ -2,6 +2,12 @@
 
 Changes to the development standard, CLI and skills ship together. Each version has matching tags in [source](https://github.com/samuelj1519/devnorm-source/tags) and [DevNorm](https://github.com/samuelj1519/devnorm/tags).
 
+## [2.1.0] - 2026-12-27
+
+- Apply common principles to research, decisions and writing. Standalone work outside software engineering can skip Git and CI setup.
+- Add optional delegation guidance for working alone or with others. Choose roles, depth and independent perspectives according to the task, with no required model or coordination tool.
+- Bring risk, recovery and authorization into the main skill. Keep the eight core rules, software routing, independent review and delivery checks intact.
+
 ## [2.0.1] - 2026-12-25
 
 - Accept retired v1 keys in historical `HEAD:.devnorm/config.json` during `dn gate commit`, `dn guard tests`, and `dn gate push --pre-push`, while keeping staged configs strictly validated and reporting `configSource`, `configIssues`, and `detail` on schema errors.

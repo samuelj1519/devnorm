@@ -4,13 +4,27 @@
 
 ## Choose a route
 
-DevNorm routing is stateless and grants no write authority. Use `dn route` when risk is uncertain or to see which stage cards apply.
+Start with the user's goal, permissions and evidence of success. Choose how to investigate and verify. Keep explicit requirements and mandatory safeguards. Combine or omit optional steps. A private analysis can end with a reproducible calculation and its limits, without Git, CI or any command. To share work, use the **Delegation** section of `cards/design.md` in the main skill. No agent manager is required.
+
+If a write times out, stop. Keep the original ID and query the destination read-only. Without a lookup, report the unknown result and do not resend, even if the original worker is gone.
+
+### Software engineering
+
+Apply engineering safeguards to code, repository edits, configuration, systems and delivery. Use `dn route` when risk is uncertain or to see which cards apply. Routing is stateless and grants no authority.
+
+For mixed work, identify each actual engineering write and route it separately with applicable whole-task risks, permissions and restrictions. A read-only clause in a combined summary may hide the implementation card. Pause the write and reassess it. For example, after reading feedback, changing payment permissions still requires formal review.
+
+```sh
+dn route --task "Change payment permissions" --guarantee
+```
+
+Expect `formal` with `prior_review=true`. The full `cards` list includes `implement` even while `currentCards` starts with design. Keep a read-only request read-only. Missing cards cannot waive requirements.
 
 | Situation | Route | Cards |
 | --- | --- | --- |
 | Known, reversible, bounded edit preserving contracts, core flows and guarantees | `direct` (`--direct`) | `implement` or `debug` |
-| Core journeys, contracts, auth/trust, persistent data/migrations, concurrency, irreversible effects, unbounded edits, or 2 failed repairs | `formal` | `design`, `verify-design` (when prior review applies), `implement`, `review`, `deliver` |
-| Timeout, lost receipt or unknown external outcome | `incident` | `incident` (query original op ID before any retry) |
+| Core journeys, contracts, auth/trust, persistent data/migrations, concurrency, irreversible effects, unbounded edits, regressions or 2 failed repairs | `formal` | `design`, `verify-design` (when prior review applies), `implement`, `review`, `deliver` |
+| Timeout, lost receipt or unknown external outcome | Pause the affected write | `incident` (query original op ID before any retry) |
 
 ```sh
 dn route --task "Fix off-by-one in date formatter" --direct
@@ -18,7 +32,7 @@ dn route --task "Change OAuth session boundary" --core-product --contract --guar
 dn route --task "Fix recurring checkout failure" --area debug --failed-attempts 2
 ```
 
-Read `currentCards` first for your current stage, and keep later-stage cards (`review`, `deliver`) in mind. Inspect any core rule with `dn explain <rule-id>`.
+When prior review applies, freeze the exact plan, architecture, applicable models and tests in the project record. Get fresh non-author approval before implementation. Read `currentCards` first for your current stage, and keep later-stage cards (`review`, `deliver`) in mind. Inspect any core rule with `dn explain <rule-id>`.
 
 ## Check commits and diffs
 
@@ -66,7 +80,7 @@ Clean up the temporary worktree afterward:
 dn review prep --cleanup "<worktreePath>"
 ```
 
-If a reviewer's edits enter the candidate, transfer sign-off to another fresh non-author.
+No retained contributor may sign. Transfer sign-off if a reviewer's edits enter the candidate. A different model or provider may add perspective. It cannot make author self-checks independent. Authorized acceptance still requires the independent verdict.
 
 ## Integrate and push
 

@@ -1,14 +1,16 @@
 # DevNorm
 
-DevNorm helps coding agents decide when a change needs formal design verification and review, protect tests from weakening, catch secrets and AI anti-patterns, and collect honest verification receipts. Four agent skills share a bundled CLI called `dn`.
+DevNorm helps agents and people plan work, weigh risks and verify outcomes. Start with the [main skill](skills/devnorm/SKILL.md) or read [how to share work](skills/devnorm/cards/design.md#delegation). Use any model, alone or with others. A written analysis or draft needs no software setup.
+
+Software engineering is the first fully supported field. Four skills and the bundled `dn` CLI help protect tests, review changes and verify delivery.
 
 **[Quick start](#quick-start)** · [Connect a project](docs/setup.md) · [Work on a task](docs/workflow.md) · [Troubleshooting](docs/troubleshooting.md) · [Source](https://github.com/samuelj1519/devnorm-source)
 
-**2.0.1 · release** · [Verify this build](CONTRIBUTING.md#verify-a-build) · [Tags](https://github.com/samuelj1519/devnorm/tags)
+**2.1.0 · release** · [Verify this build](CONTRIBUTING.md#verify-a-build) · [Tags](https://github.com/samuelj1519/devnorm/tags)
 
 ## Quick start
 
-You need Git and [Bun](https://bun.sh/). Use the version in `.bun-version` from the matching [source checkout](https://github.com/samuelj1519/devnorm-source). These examples use a POSIX shell and leave your repository untouched.
+For the software examples you need Git and [Bun](https://bun.sh/). Use the version in `.bun-version` from the matching [source checkout](https://github.com/samuelj1519/devnorm-source). These examples use a POSIX shell and leave your repository untouched.
 
 ### Install the skills
 
@@ -78,7 +80,7 @@ This repository is generated from [DevNorm source](https://github.com/samuelj151
 
 - [CLI](skills/devnorm/bin/dn) (~894 KB) · [Capabilities](skills/devnorm/capabilities.json) · [Build metadata](release.json)
 - [Routing decisions](decision.md) · [Gate requirements](gates.json) · 8 rules
-- Source commit `7e8236c56ffb9d2632e1067e75f65131e5c7d267`
-- Build hash `fe7c09d82ddcdcbe42690295c285f783fb27eb552b6e15e1364356e88fb30898`
+- Source commit `af9e774dd0676753ca4dc42d2cf0f3cfd6bae2a8`
+- Build hash `253f356f05c32b0cb0d5236272574bb17c7dce7f57852fd5fc9bfe180b9acc85`
 
 [Help](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
