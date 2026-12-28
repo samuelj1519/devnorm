@@ -6,7 +6,7 @@ Software engineering is the first fully supported field. Four skills and the bun
 
 **[Quick start](#quick-start)** · [Connect a project](docs/setup.md) · [Work on a task](docs/workflow.md) · [Troubleshooting](docs/troubleshooting.md) · [Source](https://github.com/samuelj1519/devnorm-source)
 
-**2.1.0 · release** · [Verify this build](CONTRIBUTING.md#verify-a-build) · [Tags](https://github.com/samuelj1519/devnorm/tags)
+**2.2.0 · release** · [Verify this build](CONTRIBUTING.md#verify-a-build) · [Tags](https://github.com/samuelj1519/devnorm/tags)
 
 ## Quick start
 
@@ -80,7 +80,7 @@ This repository is generated from [DevNorm source](https://github.com/samuelj151
 
 - [CLI](skills/devnorm/bin/dn) (~894 KB) · [Capabilities](skills/devnorm/capabilities.json) · [Build metadata](release.json)
 - [Routing decisions](decision.md) · [Gate requirements](gates.json) · 8 rules
-- Source commit `af9e774dd0676753ca4dc42d2cf0f3cfd6bae2a8`
-- Build hash `253f356f05c32b0cb0d5236272574bb17c7dce7f57852fd5fc9bfe180b9acc85`
+- Source commit `9b7afa54ae3880e39238eddd6f0e0add3a815fe3`
+- Build hash `e338ca1327be7a77b1732b505cd71ad0ec4e5f56fedb407a533281948a4b86f4`
 
 [Help](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

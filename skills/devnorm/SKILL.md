@@ -4,9 +4,17 @@ description: Plan and check work, including software changes.
 ---
 Honor the goal, commitments, explicit steps and limits. Choose methods and depth. Adapt or skip optional steps. Keep required checks. Match evidence and recovery plans to risk. Each write needs authority. Verify results and report gaps. For unknown writes, query the destination read-only by original ID. Never resend while uncertain.
 
+When work resumes, stalls or changes direction, lead with the latest goal. Carry forward only pending effects and commitments supported by the request or record. Track acceptance and release separately when both are due. Keep completed or canceled work closed unless explicitly reopened. If a prior duty’s status is unclear, say what to verify. Respect clear decisions without adding prerequisites.
+
+Answer directly in the reader’s language. Explain consequences and uncertainty. Skip repetition and routine narration.
+
+For open presentation choices or preference feedback, see `cards/design.md#design-choices`. Skip prescribed edits and routine replies.
+
 Work solo as appropriate. See `cards/design.md#delegation`. Skip unrelated Git and CI steps outside software.
 
 ## Software engineering
+
+When planning multiple software increments, even for a plan alone, read `cards/design.md#runnable-increments`. Skip this for isolated fixes.
 
 Include repository and system changes. In mixed tasks route each write separately. Retain whole-task risks and limits. Pause if read-only wording hides a write. If unsure, use `dn route --task "<write>" [flags]`.
 

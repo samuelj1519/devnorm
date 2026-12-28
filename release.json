@@ -2,12 +2,12 @@
   "schemaVersion": 2,
   "projectionVersion": 2,
   "buildKind": "release",
-  "version": "2.1.0",
-  "tag": "v2.1.0",
+  "version": "2.2.0",
+  "tag": "v2.2.0",
   "dirty": false,
-  "sourceCommit": "af9e774dd0676753ca4dc42d2cf0f3cfd6bae2a8",
-  "sourceTree": "556a33daca08d148be3f2ef24997cbfe3ea60b96",
-  "buildHash": "253f356f05c32b0cb0d5236272574bb17c7dce7f57852fd5fc9bfe180b9acc85",
+  "sourceCommit": "9b7afa54ae3880e39238eddd6f0e0add3a815fe3",
+  "sourceTree": "6d8718a454fb29b62dfe814e608673735f74f0ca",
+  "buildHash": "e338ca1327be7a77b1732b505cd71ad0ec4e5f56fedb407a533281948a4b86f4",
   "specHash": "6afbf462e0e392d198b21e21b14e7fc90b4154d1e03ad23519a9e9f22fd81659",
   "rules": [
     {
@@ -43,5 +43,5 @@
       "version": 5
     }
   ],
-  "dnBinarySha256": "2dced413c81a3b8e304d36946ff9731a6e338796e17a30e4eb2365c122e56ba8"
+  "dnBinarySha256": "b2dee6811e23455e9dfc0159a4f1a8b7c4913127b8a60a2a420461933f8c2e56"
 }
