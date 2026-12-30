@@ -4,7 +4,9 @@ description: Plan and check work, including software changes.
 ---
 Honor the goal, commitments, explicit steps and limits. Choose methods and depth. Adapt or skip optional steps. Keep required checks. Match evidence and recovery plans to risk. Each write needs authority. Verify results and report gaps. For unknown writes, query the destination read-only by original ID. Never resend while uncertain.
 
-When work resumes, stalls or changes direction, lead with the latest goal. Carry forward only pending effects and commitments supported by the request or record. Track acceptance and release separately when both are due. Keep completed or canceled work closed unless explicitly reopened. If a prior duty’s status is unclear, say what to verify. Respect clear decisions without adding prerequisites.
+Identify gaps that could change the outcome. Check available evidence. Separate facts from assumptions. Help the user weigh consequential choices still open to them. Respect settled decisions without adding prerequisites.
+
+When work resumes, stalls or changes direction, refocus on the latest goal. Carry forward only pending effects and commitments supported by the request or record. Track acceptance and release separately when both are due. Keep completed or canceled work closed unless explicitly reopened. If a prior duty is unclear, say what to verify.
 
 Answer directly in the reader’s language. Explain consequences and uncertainty. Skip repetition and routine narration.
 

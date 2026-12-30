@@ -32,11 +32,19 @@ dn route --task "Change OAuth session boundary" --core-product --contract --guar
 dn route --task "Fix recurring checkout failure" --area debug --failed-attempts 2
 ```
 
-When prior review applies, freeze the exact plan, architecture, applicable models and tests in the project record. Get fresh non-author approval before implementation. Read `currentCards` first for your current stage, and keep later-stage cards (`review`, `deliver`) in mind. Inspect any core rule with `dn explain <rule-id>`.
+Read `currentCards` first and keep later duties in view. Inspect any core rule with `dn explain <rule-id>`. When prior review applies, freeze the exact plan, architecture, applicable models and tests in the project record. Get fresh non-author approval before implementation.
+
+For example, a team can reorder two internal tasks if the order is open and commitments stay intact. Changing a frozen restart check to use a memory stub invalidates approval. Pause dependent work, register the revision and repeat the applicable review. A passing stub cannot establish that data survived a restart.
+
+Give the reviewer the original goal, confirmed decisions, permissions, exact baseline and one complete current design. If an isolated copy has a different commit, show how it matches the source. Point to evidence at the reviewed revision or include the relevant excerpts when the reviewer lacks access. Keep earlier versions and original verdicts available. Omit duplicate messages, terminal echoes and unrelated files.
+
+For a revision, highlight what changed, why and which issues remain open. A fresh reviewer should be able to assess the full proposal without reconstructing it from the conversation. Explain which requirement a blocker affects and give a counterexample where possible. Optional suggestions stay outside the agreed scope unless adopted.
 
 ## Check commits and diffs
 
-Run `dn guard tests` standalone at any time (zero config):
+When authorized to commit, stage only intended files and run `dn gate commit`. Require `ok=true`, `guard.verdict=pass` and `checkStatus=passed` for the staged tree. Unstaged edits are not checked.
+
+The gate includes the staged guard. Use `dn guard tests` separately for diagnostics, different options, a committed range or an explicit project requirement. Check which files it covered. An empty index diff tells you nothing about unstaged edits.
 
 ```sh
 dn guard tests
@@ -50,8 +58,6 @@ It runs four checks together:
 2. **AI anti-patterns** (default warning, `--strict-antipatterns` for error): newly added assertionless tests, tautological/mock-only tests and silent empty `catch {}` blocks. Suppress verified exceptions with `// devnorm-ignore: <rule-id> <reason>`.
 3. **Secrets & private paths**: scans added lines for API keys, tokens, PEM private keys and local home paths (`/Users/<name>/`, `/home/<name>/`, user SSH key paths, etc.).
 4. **Scope guard**: optional `--allow-paths` globs and `--max-files` limit.
-
-When authorized to commit, stage only intended files and run `dn gate commit`. Require `ok=true`, `guard.verdict=pass` and `checkStatus=passed` for the staged tree. Unstaged edits are not checked.
 
 ## Collect a verification receipt
 

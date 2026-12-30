@@ -2,6 +2,13 @@
 
 Changes to the development standard, CLI and skills ship together. Each version has matching tags in [source](https://github.com/samuelj1519/devnorm-source/tags) and [DevNorm](https://github.com/samuelj1519/devnorm/tags).
 
+## [2.3.0] - 2026-12-30
+
+- Check available evidence before asking users to settle consequential choices. Reserve comparisons of multiple designs for nontrivial architecture changes.
+- Plan the current runnable increment in detail and outline later ones. Adjust the sequence as the project evolves and renew review when frozen inputs change.
+- Focus regression checks and follow-up reviews on affected behavior. Distinguish blockers from suggestions and reuse applicable evidence while preserving mandatory checks.
+- Let maintainers replay a single decision for a reversible guidance change and use broader comparisons before generalizing.
+
 ## [2.2.0] - 2026-12-28
 
 - Plan software changes around a runnable first outcome through the intended architecture. Keep parallel work focused on that outcome and check earlier behavior as each capability lands.

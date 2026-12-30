@@ -23,17 +23,21 @@ Keep one-off feedback local. Propose reusable preferences for confirmation. Conf
 
 Trace the user's first action to the recipient. Clarify competing outcomes on one example. Keep priorities and exclusions.
 
-- Compare at least two viable designs on equal terms for nontrivial changes. Try removing a layer. Compare setup, flags, permission prompts, migration, operations, checks and rework by owner.
+- For nontrivial architecture changes, compare at least two viable, materially different designs on equal terms. Try removing a layer. Compare setup, flags, permission prompts, migration, operations, checks and rework by owner.
 - Trace rule precedence, IDs, facts, transitions, final writer, isolation and recovery. Test deciding assumptions read-only.
 - Pin preconditions, order, entrypoint, independent expectations, failure criteria and unaffected data before coding.
 - Use `dn route --task "<write>" [risk flags]`. Routing grants no authority. For core journeys, commitments, trust, shared writes or ordering, data integrity, migration, recovery, irreversible effects or other prior-review triggers, load `verify-design.md` and obtain fresh non-author design approval before implementation.
 
 ## Runnable increments
 
-Start with the smallest outcome a consumer can reproduce through the intended architecture. Show a concrete input and expected output through the real entry point. Identify indispensable components, allowed substitutes and a failure that would expose a bypass.
+Aim for the smallest useful end-to-end version early. Build on working paths toward the agreed outcome. Keep the project runnable and verifiable between increments where practical.
 
-- CLI example. Send through the normal CLI and durable writer. Substitute an unavailable provider at its adapter. Check the receipt after restart and require failure when the writer is down.
-- Library. Exercise the public API from a minimal caller.
-- Migration. Convert a small isolated copy and reconcile against independent totals before expanding.
+Detail the current increment and its acceptance criteria. Keep later increments brief. As you learn, adapt the plan, order and task size within agreed constraints. Changes to frozen inputs require renewed registration and review.
 
-Give one person or agent responsibility for integration. Tie parallel tasks to the same outcome. As each capability lands, rerun earlier paths and name the prior behavior that must still work. Keep blocked external checks visible with conditions for resuming them. A fixture proves only its own path.
+Show a concrete input and expected output through the real entry point and intended architecture. Identify essential components, allowed substitutes and a failure that exposes a bypass.
+
+- CLI. Substitute an unavailable provider at its adapter. Verify the durable receipt after restart and failure with the writer down.
+- Library. Call the public API from a minimal client.
+- Migration. Reconcile an isolated copy against independent totals before expanding.
+
+Align parallel work under one integrator. Name the outcomes to check when implementers rerun earlier paths. List blocked external checks and when to resume them. A fixture proves only its own path.
